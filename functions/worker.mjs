@@ -1,0 +1,37 @@
+import { store, Query, now } from "./store.mjs";
+import { processJob, reconcile } from "./queue.mjs";
+export default async ({ req, res, error }) => {
+  let s = store(req),
+    count = 0;
+  const sender = await s.get("private", "sender");
+  let jobs = await s.list("jobs", [
+    Query.equal("status", ["Processing", "Pending", "Retry Scheduled"]),
+    Query.lessThanEqual("due", now()),
+    Query.orderAsc("due"),
+  ]);
+  for (let j of jobs) {
+    if (count >= 8) break;
+    let c = await s.get("campaigns", j.campaignId);
+    if (
+      j.status !== "Processing" &&
+      (!sender || sender.revoked || c?.sender !== sender.email ||
+        !["Queued", "Scheduled", "Sending"].includes(c?.status))
+    )
+      continue;
+    if (j.status === "Processing" && Date.parse(j.lease) > Date.now()) continue;
+    try {
+      await processJob(s, j.id);
+      count++;
+    } catch (e) {
+      if (e.code !== 409) error("Queue operation failed for " + j.id);
+    }
+  }
+  for (let c of await s.list("campaigns", [
+    Query.equal("status", ["Queued", "Sending", "Scheduled"]),
+  ])) {
+    await reconcile(s, c.id).catch(() =>
+      error("Reconciliation deferred for " + c.id),
+    );
+  }
+  return res.json({ processed: count });
+};

@@ -1,0 +1,528 @@
+import { useState } from "react";
+import {
+  Plus,
+  Search,
+  FileUp,
+  Layers,
+  Download,
+  Users,
+  Mail,
+  FileText,
+  ShieldMinus,
+  CalendarClock,
+  History,
+  Settings2,
+  Link,
+  Unlink,
+  ChevronRight,
+} from "lucide-react";
+import { useWorkspace } from "./context";
+import { type Page } from "./types";
+import { Button, Empty, Badge, Modal, IconBox } from "./ui";
+import { ActivityChart, ReportSummary, Quota } from "./dashboard";
+import { downloadCsv, preview } from "./api";
+export function Records({ page }: { page: Page }) {
+  let { w, compose, go, run, notify, busy } = useWorkspace(),
+    [q, search] = useState(""),
+    [status, filter] = useState("All statuses"),
+    [archive, archives] = useState(false),
+    [detail, open] = useState(""),
+    [action, confirm] = useState(""),
+    [email, address] = useState(""),
+    [reason, why] = useState("");
+  let campaigns = page === "All Campaigns" || page === "Scheduled Emails",
+    templates = page === "Email Templates",
+    history = page === "Email History",
+    sup = page === "Suppression List",
+    recips = page === "Recipients";
+  let list = campaigns
+    ? w.campaigns.filter(
+        (c) =>
+          !!c.archived === archive &&
+          (page !== "Scheduled Emails" || c.status === "Scheduled"),
+      )
+    : templates
+      ? w.templates
+      : history
+        ? w.jobs
+        : sup
+          ? w.suppression
+          : w.recipients;
+  let items = list.filter(
+    (r) =>
+      JSON.stringify(r).toLowerCase().includes(q.toLowerCase()) &&
+      (status === "All statuses" || ("status" in r && r.status === status)),
+  );
+  let c = w.campaigns.find((c) => c.id === detail),
+    ico = campaigns
+      ? page === "Scheduled Emails"
+        ? CalendarClock
+        : Layers
+      : templates
+        ? FileText
+        : history
+          ? History
+          : sup
+            ? ShieldMinus
+            : Users;
+  let desc = campaigns
+    ? "Review campaign progress and manage your sends."
+    : templates
+      ? "Reusable messages for your campaigns."
+      : history
+        ? "Individual submissions and delivery states."
+        : sup
+          ? "Manage addresses excluded from sending."
+          : "Manage the audience for your campaigns.";
+  async function doAction() {
+    try {
+      await run(action, { id: detail, email, reason });
+      notify(
+        action === "suppress" ? "Address suppressed." : "Workspace updated.",
+      );
+      confirm("");
+      open("");
+      address("");
+      why("");
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  }
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <h1>{page}</h1>
+          <p>{desc}</p>
+        </div>
+        {!history && (
+          <Button
+            variant="primary"
+            onClick={() =>
+              sup
+                ? confirm("suppress")
+                : recips
+                  ? go("Import Excel")
+                  : compose()
+            }
+          >
+            {recips ? <FileUp size={16} /> : <Plus size={16} />}{" "}
+            {recips
+              ? "Import recipients"
+              : sup
+                ? "Suppress address"
+                : templates
+                  ? "Compose template"
+                  : "Create campaign"}
+          </Button>
+        )}
+      </div>
+      <section className="card">
+        <div className="row between wrap">
+          <label className="search">
+            <Search size={16} />
+            <input
+              aria-label={"Search " + page}
+              placeholder={
+                "Search " +
+                (recips ? "recipients" : campaigns ? "campaigns" : "records") +
+                "…"
+              }
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+          </label>
+          {campaigns && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={archive}
+                onChange={(e) => archives(e.target.checked)}
+              />
+              Archived
+            </label>
+          )}
+          {(campaigns || history) && (
+            <select
+              aria-label="Status filter"
+              value={status}
+              onChange={(e) => filter(e.target.value)}
+            >
+              <option>All statuses</option>
+              {[
+                ...new Set(list.map((r) => ("status" in r ? r.status : ""))),
+              ].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          )}
+        </div>
+        {items.length ? (
+          <div className="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  {(recips
+                    ? ["Name", "Email", "Phone"]
+                    : sup
+                      ? ["Email", "Reason", "Action"]
+                      : history
+                        ? ["Recipient", "Status", "Attempts", "Detail"]
+                        : ["Name", templates ? "Subject" : "Status", "Action"]
+                  ).map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((r) => (
+                  <tr key={r.id}>
+                    {"recipientIds" in r ? (
+                      <>
+                        <td>{r.name}</td>
+                        <td>
+                          {templates ? r.subject : <Badge>{r.status}</Badge>}
+                        </td>
+                        <td>
+                          <button
+                            className="textbtn"
+                            onClick={() =>
+                              templates
+                                ? compose({ ...r, id: undefined })
+                                : open(r.id)
+                            }
+                          >
+                            {templates ? "Use template" : "View campaign"}
+                            <ChevronRight size={14} />
+                          </button>
+                        </td>
+                      </>
+                    ) : "attemptCount" in r ? (
+                      <>
+                        <td>{r.email}</td>
+                        <td>
+                          <Badge>{r.status}</Badge>
+                        </td>
+                        <td>{r.attemptCount}</td>
+                        <td>{r.errorMessage || "—"}</td>
+                      </>
+                    ) : "reason" in r ? (
+                      <>
+                        <td>{r.email}</td>
+                        <td>{r.reason || "—"}</td>
+                        <td>
+                          <button
+                            className="textbtn"
+                            onClick={() => {
+                              open(r.id);
+                              confirm("unsuppress");
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td>{r.name || "—"}</td>
+                        <td>{r.email}</td>
+                        <td>{r.phone || "—"}</td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty
+            icon={ico}
+            title={
+              q
+                ? "No matching records"
+                : "No " +
+                  (campaigns
+                    ? page === "Scheduled Emails"
+                      ? "scheduled campaigns"
+                      : "campaigns"
+                    : templates
+                      ? "templates"
+                      : history
+                        ? "email history"
+                        : sup
+                          ? "suppressed addresses"
+                          : "recipients") +
+                  " yet"
+            }
+            description={
+              q
+                ? "Try another search."
+                : recips
+                  ? "Import an Excel or CSV file to add recipients."
+                  : undefined
+            }
+          />
+        )}
+      </section>
+      {c && !action && (
+        <Modal title={c.name} close={() => open("")}>
+          <Badge>{c.status}</Badge>
+          <p>{c.subject || "No subject"}</p>
+          <small>
+            {
+              w.jobs.filter((j) => j.campaignId === c.id && j.status === "Sent")
+                .length
+            }{" "}
+            sent / {c.recipientIds.length} recipients
+          </small>
+          <div className="row wrap">
+            {c.status === "Draft" && (
+              <Button onClick={() => compose(c)}>Edit draft</Button>
+            )}
+            {[
+              "duplicate",
+              ...(["Queued", "Sending", "Scheduled"].includes(c.status)
+                ? ["pause"]
+                : []),
+              ...(c.status === "Paused" ? ["resume"] : []),
+              ...(["Queued", "Sending", "Scheduled", "Paused"].includes(
+                c.status,
+              )
+                ? ["cancel"]
+                : []),
+              ...([
+                "Draft",
+                "Completed",
+                "Partially Completed",
+                "Failed",
+                "Cancelled",
+              ].includes(c.status) && !c.archived
+                ? ["archive"]
+                : []),
+            ].map((a) => (
+              <Button key={a} onClick={() => confirm(a)}>
+                {a[0].toUpperCase() + a.slice(1)}
+              </Button>
+            ))}
+          </div>
+          {w.jobs
+            .filter((j) => j.campaignId === c.id)
+            .map((j) => (
+              <div className="listrow" key={j.id}>
+                {j.email}
+                <Badge>{j.status}</Badge>
+              </div>
+            ))}
+        </Modal>
+      )}
+      {action && (
+        <Modal
+          title={
+            action[0].toUpperCase() +
+            action.slice(1) +
+            (sup ? " address" : " campaign")
+          }
+          close={() => confirm("")}
+        >
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              doAction();
+            }}
+          >
+            {action === "suppress" ? (
+              <>
+                <label>
+                  Email address
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => address(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Reason
+                  <input value={reason} onChange={(e) => why(e.target.value)} />
+                </label>
+              </>
+            ) : (
+              <p>
+                Confirm this change for{" "}
+                {c?.name || w.suppression.find((s) => s.id === detail)?.email}.
+              </p>
+            )}
+            <Button disabled={busy} variant="primary">
+              Confirm
+            </Button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
+export function Reports() {
+  let { w } = useWorkspace();
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <h1>Reports and analytics</h1>
+          <p>Track submissions, sending activity, and daily capacity.</p>
+        </div>
+        <Button
+          onClick={() =>
+            downloadCsv("mailflow-report.csv", [
+              [
+                "Campaign",
+                "Recipient",
+                "Status",
+                "Attempts",
+                "Sent at",
+                "Error",
+              ],
+              ...w.jobs.map((j) => [
+                w.campaigns.find((c) => c.id === j.campaignId)?.name,
+                j.email,
+                j.status,
+                j.attemptCount,
+                j.sent,
+                j.errorMessage,
+              ]),
+            ])
+          }
+        >
+          <Download size={15} />
+          Export report
+        </Button>
+      </div>
+      <div className="analyticsgrid">
+        <ActivityChart w={w} />
+        <Quota w={w} />
+      </div>
+      <ReportSummary w={w} />
+    </>
+  );
+}
+export function Settings() {
+  let { w, run, notify, busy } = useWorkspace(),
+    [limit, setLimit] = useState(w.limit),
+    [interval, setInterval] = useState(w.interval),
+    [timezone, tz] = useState(w.timezone),
+    [confirm, ask] = useState(false);
+  return (
+    <>
+      <div className="pagehead">
+        <div>
+          <h1>Settings</h1>
+          <p>Manage your sending account and workspace preferences.</p>
+        </div>
+      </div>
+      <section className="card form">
+        <div className="row">
+          <IconBox icon={Mail} />
+          <h2>Gmail sender</h2>
+        </div>
+        <p>
+          {w.sender ||
+            "Connect a Gmail or Google Workspace account to send campaign emails."}
+        </p>
+        {preview && (
+          <small>
+            Local preview · Changes last until this page reloads. Configure
+            Appwrite to connect a sender.
+          </small>
+        )}
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            if (w.sender) {
+              ask(true);
+              return;
+            }
+            try {
+              let v = await run("connect");
+              location.assign(v.url);
+            } catch (e) {
+              notify((e as Error).message);
+            }
+          }}
+        >
+          {w.sender ? <Unlink size={15} /> : <Link size={15} />}{" "}
+          {w.sender ? "Disconnect Gmail" : "Connect Gmail"}
+        </Button>
+      </section>
+      <form
+        className="card form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await run("settings", { limit, interval, timezone });
+            notify("Sending preferences saved.");
+          } catch (e) {
+            notify((e as Error).message);
+          }
+        }}
+      >
+        <div className="row">
+          <IconBox icon={Settings2} tone="blue" />
+          <h2>Sending preferences</h2>
+        </div>
+        <div className="formgrid">
+          <label>
+            Daily sending limit
+            <input
+              type="number"
+              min={1}
+              max={60}
+              required
+              value={limit}
+              onChange={(e) => setLimit(+e.target.value)}
+            />
+          </label>
+          <label>
+            Minimum interval (seconds)
+            <input
+              type="number"
+              min={60}
+              max={86400}
+              required
+              value={interval}
+              onChange={(e) => setInterval(+e.target.value)}
+            />
+          </label>
+          <label>
+            Sending timezone
+            <input
+              required
+              value={timezone}
+              onChange={(e) => tz(e.target.value)}
+            />
+          </label>
+        </div>
+        <Button disabled={busy} variant="primary">
+          Save preferences
+        </Button>
+      </form>
+      {confirm && (
+        <Modal title="Disconnect Gmail?" close={() => ask(false)}>
+          <p>Queued emails will wait until this sender is reconnected.</p>
+          <Button
+            onClick={async () => {
+              try {
+                await run("disconnect");
+                ask(false);
+                notify("Gmail disconnected.");
+              } catch (e) {
+                notify((e as Error).message);
+              }
+            }}
+          >
+            Disconnect
+          </Button>
+        </Modal>
+      )}
+    </>
+  );
+}
