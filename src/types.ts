@@ -26,6 +26,7 @@ export interface Campaign extends Draft {
   created: string;
   scheduled: string;
   archived?: boolean;
+  historyTotals?: Partial<Record<"Sent" | "Failed" | "Skipped" | "Cancelled", number>>;
 }
 export interface Job {
   id: string;

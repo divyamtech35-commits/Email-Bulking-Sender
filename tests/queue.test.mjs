@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { processJob, start, reconcile } from "../functions/services/queue.mjs";
+import { pruneEmailHistory } from "../functions/services/history.mjs";
 import { quotaId, dayKey, hash } from "../functions/models/workspace.mjs";
 import { validateRows } from "../functions/services/import.mjs";
 import { clean, fill, draft } from "../functions/services/content.mjs";
@@ -27,6 +28,9 @@ function fixture() {
     },
     async createMany(t, rows) {
       for (let r of rows) await s.create(t, r.id, r);
+    },
+    async del(t, id) {
+      map.delete(t + "/" + id);
     },
     async atomic(fn) {
       let op = tail.then(() => fn("transaction"));
@@ -57,6 +61,32 @@ function fixture() {
   return s;
 }
 const id = hash("c|r");
+test("45-day retention removes completed jobs once and preserves campaign outcomes", async () => {
+  const s = fixture();
+  await start(s, "c");
+  const old = "2026-01-01T00:00:00.000Z";
+  await s.update("jobs", id, {
+    ...(await s.get("jobs", id)), status: "Sent", completedAt: old,
+  });
+  await s.create("jobs", "unknown", { campaignId: "c", status: "Unknown Delivery State", completedAt: old });
+  await s.create("jobs", "pending", { campaignId: "c", status: "Pending", scheduled: old });
+  await s.create("jobs", "recent", { campaignId: "c", status: "Sent", completedAt: "2026-02-17T00:00:00.000Z" });
+  s.expiredJobs = async (statuses, cutoff, limit) =>
+    (await s.list("jobs")).filter((job) =>
+      statuses.includes(job.status) && job.completedAt <= cutoff,
+    ).slice(0, limit);
+
+  const date = new Date("2026-02-16T00:00:00.000Z");
+  assert.equal(await pruneEmailHistory(s, date), 1);
+  assert.equal(await pruneEmailHistory(s, date), 0);
+  assert.deepEqual((await s.get("campaigns", "c")).historyTotals, { Sent: 1 });
+  assert.deepEqual((await s.list("jobs")).map(job => job.id), ["unknown", "pending", "recent"]);
+
+  await s.del("jobs", "pending");
+  await s.del("jobs", "recent");
+  await reconcile(s, "c");
+  assert.equal((await s.get("campaigns", "c")).status, "Partially Completed");
+});
 const accepted = async () => async () => ({ messageId: "smtp-id" });
 test("concurrent workers submit a single recipient once and reserve quota", async () => {
   let s = fixture(),

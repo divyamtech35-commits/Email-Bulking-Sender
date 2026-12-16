@@ -1,6 +1,9 @@
 import { isSmtpSender } from "../services/gmail.mjs";
 import { Query, now } from "../models/workspace.mjs";
 import { processJob, reconcile } from "../services/queue.mjs";
+import { historyBatchSize, pruneEmailHistory } from "../services/history.mjs";
+
+let nextHistoryCleanup = 0;
 export async function runWorker(s, error = console.error) {
   let count = 0;
   const sender = await s.get("private", "sender");
@@ -33,6 +36,15 @@ export async function runWorker(s, error = console.error) {
     await reconcile(s, c.id).catch(() =>
       error("Reconciliation deferred for " + c.id),
     );
+  }
+  if (Date.now() >= nextHistoryCleanup) {
+    nextHistoryCleanup = Date.now() + 60 * 60 * 1000;
+    try {
+      // Drain a backlog in small batches on successive worker passes.
+      if ((await pruneEmailHistory(s)) === historyBatchSize) nextHistoryCleanup = 0;
+    } catch (failure) {
+      error("Email history cleanup failed: " + (failure.code || failure.name));
+    }
   }
   return { processed: count };
 }

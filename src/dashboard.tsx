@@ -348,10 +348,19 @@ export function ReportSummary({ w }: { w: Workspace }) {
     ["Failed emails", "Failed", "#e39979", TriangleAlert],
     ["Pending emails", "Pending", "#8172df", Clock],
   ] as const;
-  let data = Array.from(new Set(w.jobs.map((j) => j.status))).map(
-    (name, i) => ({
+  const counts = new Map<string, number>();
+  for (const job of w.jobs) {
+    counts.set(job.status, (counts.get(job.status) || 0) + 1);
+  }
+  for (const campaign of w.campaigns) {
+    for (const [status, count] of Object.entries(campaign.historyTotals || {})) {
+      counts.set(status, (counts.get(status) || 0) + count);
+    }
+  }
+  let data = Array.from(counts).map(
+    ([name, value], i) => ({
       name,
-      value: w.jobs.filter((j) => j.status === name).length,
+      value,
       color:
         groups.find((g) => g[1] === name)?.[2] ||
         ["#4887cc", "#989db5", "#c094da"][i % 3],
@@ -385,13 +394,11 @@ export function ReportSummary({ w }: { w: Workspace }) {
             <I size={17} color={col} />
             <h2>
               {
-                w.jobs.filter((j) =>
-                  k === "Pending"
-                    ? ["Pending", "Retry Scheduled", "Processing"].includes(
-                        j.status,
-                      )
-                    : j.status === k,
-                ).length
+                k === "Pending"
+                  ? ["Pending", "Retry Scheduled", "Processing"].reduce(
+                      (total, status) => total + (counts.get(status) || 0), 0,
+                    )
+                  : counts.get(k) || 0
               }
             </h2>
             <small>{l}</small>

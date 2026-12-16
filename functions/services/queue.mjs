@@ -76,16 +76,18 @@ export async function reconcile(s, id) {
   await s.atomic(async (tx) => {
     let c = await s.get("campaigns", id, tx);
     if (!c || !live.includes(c.status)) return;
-    let jobs = await s.list("jobs", [Query.equal("parent", id)]);
-    if (!jobs.length || jobs.some((j) => !terminal.includes(j.status))) return;
-    let sent = jobs.filter((j) => j.status === "Sent").length;
+    let jobs = await s.list("jobs", [Query.equal("parent", id)], tx);
+    const archived = c.historyTotals || {};
+    const total = jobs.length + Object.values(archived).reduce((a, b) => a + b, 0);
+    if (!total || jobs.some((j) => !terminal.includes(j.status))) return;
+    const sent = jobs.filter((j) => j.status === "Sent").length + (archived.Sent || 0);
     await s.update(
       "campaigns",
       id,
       {
         ...c,
         status:
-          sent === jobs.length
+          sent === total
             ? "Completed"
             : sent
               ? "Partially Completed"
@@ -111,6 +113,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
               ? "Failed"
               : "Retry Scheduled",
           recoveries: (j.recoveries || 0) + 1,
+          completedAt: j.dispatch || (j.recoveries || 0) + 1 >= j.maxAttempts ? now() : null,
           errorMessage: "Worker lease expired.",
           dispatch: false,
         },
@@ -149,7 +152,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
         await s.update(
           "jobs",
           id,
-          { ...cur, status, lease: null, ...extra },
+          { ...cur, status, lease: null, completedAt: terminal.includes(status) ? now() : null, ...extra },
           tx,
         );
     });
@@ -193,7 +196,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
       await s.update(
         "jobs",
         id,
-        { ...cur, status, scheduled, lease: null },
+        { ...cur, status, scheduled, lease: null, completedAt: terminal.includes(status) ? now() : null },
         tx,
       );
       return false;

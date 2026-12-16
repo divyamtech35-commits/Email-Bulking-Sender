@@ -70,7 +70,7 @@ export function Records({ page }: { page: Page }) {
     : templates
       ? "Reusable messages for your campaigns."
       : history
-        ? "Individual submissions and delivery states."
+        ? "Completed records are kept for 45 days. Unresolved deliveries stay visible."
         : sup
           ? "Manage addresses excluded from sending."
           : "Manage the audience for your campaigns.";
@@ -271,7 +271,7 @@ export function Records({ page }: { page: Page }) {
           <small>
             {
               w.jobs.filter((j) => j.campaignId === c.id && j.status === "Sent")
-                .length
+                .length + (c.historyTotals?.Sent || 0)
             }{" "}
             sent / {c.recipientIds.length} recipients
           </small>

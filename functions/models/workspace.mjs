@@ -34,7 +34,7 @@ export function store(pool, wake = () => {}) {
   const values = (v) => [
     JSON.stringify(v),
     v.status || "",
-    v.scheduled || "",
+    v.completedAt || v.scheduled || "",
     v.campaignId || "",
   ];
   const get = async (type, id, tx) => {
@@ -96,6 +96,21 @@ export function store(pool, wake = () => {}) {
     );
   const del = (type, id, tx) =>
     rows("DELETE FROM records WHERE kind=? AND id=?", [type, id], tx);
+  async function expiredJobs(statuses, cutoff, limit, tx) {
+    // Older jobs have no completion timestamp. Use their latest recorded event.
+    return (await rows(
+      `SELECT id,payload FROM records
+       WHERE kind='jobs' AND status IN (${statuses.map(() => "?").join(",")})
+         AND due <> '' AND due <= ?
+         AND COALESCE(CAST(NULLIF(payload->>'$.completedAt','null') AS BINARY),
+           GREATEST(CAST(due AS BINARY),
+             CAST(COALESCE(NULLIF(payload->>'$.sent','null'),'') AS BINARY),
+             CAST(COALESCE(NULLIF(payload->>'$.processing','null'),'') AS BINARY))) <= CAST(? AS BINARY)
+       ORDER BY due,id LIMIT ?`,
+      [...statuses, cutoff, cutoff, limit],
+      tx,
+    )).map(decode);
+  }
   async function atomic(fn) {
     const db = await pool.getConnection();
     try {
@@ -159,6 +174,7 @@ export function store(pool, wake = () => {}) {
     createMany,
     update,
     del,
+    expiredJobs,
     atomic,
     storage,
     wake,

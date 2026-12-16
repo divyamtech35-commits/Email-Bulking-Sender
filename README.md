@@ -48,6 +48,8 @@ Configure SMTP_URL and RESET_FROM if you also want emailed password-reset links.
 
 ## Backend structure
 
+Email History keeps completed delivery records for 45 days. The worker checks for expired records at startup and hourly, removing sent, failed, skipped, and cancelled jobs in batches while preserving campaign totals. Pending and unresolved delivery records remain available.
+
 `functions/models` owns database records, `functions/controllers` handles authentication and workspace actions, and `functions/views` serves the built React interface. `functions/routes` maps requests to controllers, `functions/services` contains campaign, Gmail, and import logic, `functions/workers` processes the queue, and `functions/db` contains the connection and schema.
 
 ## Deploy

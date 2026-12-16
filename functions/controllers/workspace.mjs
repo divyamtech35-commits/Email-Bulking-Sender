@@ -250,7 +250,7 @@ export async function manage(s, op, p, admin) {
         tx,
       );
       if (op === "cancel") {
-        for (let j of await s.list("jobs", [Query.equal("parent", p.id)])) {
+        for (let j of await s.list("jobs", [Query.equal("parent", p.id)], tx)) {
           let current = await s.get("jobs", j.id, tx);
           if (
             ["Pending", "Retry Scheduled"].includes(current.status) ||
@@ -259,7 +259,7 @@ export async function manage(s, op, p, admin) {
             await s.update(
               "jobs",
               j.id,
-              { ...current, status: "Cancelled" },
+              { ...current, status: "Cancelled", completedAt: now() },
               tx,
             );
         }
