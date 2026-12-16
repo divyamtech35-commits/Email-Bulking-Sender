@@ -16,7 +16,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useWorkspace } from "./context";
-import { type Page, type Recipient } from "./types";
+import { inactiveCampaignStatuses, type Page, type Recipient } from "./types";
 import { Button, Empty, Badge, Modal, IconBox } from "./ui";
 import { ActivityChart, ReportSummary, Quota } from "./dashboard";
 import { downloadCsv, preview } from "./api";
@@ -72,8 +72,8 @@ export function Records({ page }: { page: Page }) {
         : "Manage the audience for your campaigns.";
   async function doAction() {
     try {
-      await run(action, { id: detail });
-      notify("Workspace updated.");
+      await run(action === "delete" ? "delete-campaign" : action, { id: detail });
+      notify(action === "delete" ? "Campaign deleted." : "Workspace updated.");
       confirm("");
       open("");
     } catch (e) {
@@ -173,7 +173,7 @@ export function Records({ page }: { page: Page }) {
                         <td>
                           {templates ? r.subject : <Badge>{r.status}</Badge>}
                         </td>
-                        <td>
+                        <td><div className="row wrap">
                           <button
                             className="textbtn"
                             onClick={() =>
@@ -185,7 +185,13 @@ export function Records({ page }: { page: Page }) {
                             {templates ? "Use template" : "View campaign"}
                             <ChevronRight size={14} />
                           </button>
-                        </td>
+                          {page === "All Campaigns" && inactiveCampaignStatuses.includes(r.status) && (
+                            <Button variant="ghost" aria-label={`Delete campaign ${r.name}`} onClick={() => {
+                              open(r.id);
+                              confirm("delete");
+                            }}>Delete</Button>
+                          )}
+                        </div></td>
                       </>
                     ) : "attemptCount" in r ? (
                       <>
@@ -333,14 +339,11 @@ export function Records({ page }: { page: Page }) {
               )
                 ? ["cancel"]
                 : []),
-              ...([
-                "Draft",
-                "Completed",
-                "Partially Completed",
-                "Failed",
-                "Cancelled",
-              ].includes(c.status) && !c.archived
+              ...(inactiveCampaignStatuses.includes(c.status) && !c.archived
                 ? ["archive"]
+                : []),
+              ...(page === "All Campaigns" && inactiveCampaignStatuses.includes(c.status)
+                ? ["delete"]
                 : []),
             ].map((a) => (
               <Button key={a} onClick={() => confirm(a)}>
@@ -372,9 +375,14 @@ export function Records({ page }: { page: Page }) {
               doAction();
             }}
           >
-            <p>Confirm this change for {c?.name}.</p>
+            {action === "delete"
+              ? <p>Permanently delete <strong>{c?.name}</strong>? Existing delivery records stay in Email History under the usual retention policy.</p>
+              : <p>Confirm this change for {c?.name}.</p>}
+            {action === "delete" && (
+              <Button type="button" disabled={busy} onClick={() => confirm("")}>Cancel</Button>
+            )}
             <Button disabled={busy} variant="primary">
-              Confirm
+              {action === "delete" ? "Delete campaign" : "Confirm"}
             </Button>
           </form>
         </Modal>
@@ -403,7 +411,7 @@ export function Reports() {
                 "Error",
               ],
               ...w.jobs.map((j) => [
-                w.campaigns.find((c) => c.id === j.campaignId)?.name,
+                w.campaigns.find((c) => c.id === j.campaignId)?.name ?? j.campaignName,
                 j.email,
                 j.status,
                 j.attemptCount,

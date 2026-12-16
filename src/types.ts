@@ -31,6 +31,7 @@ export interface Campaign extends Draft {
 export interface Job {
   id: string;
   campaignId: string;
+  campaignName?: string;
   email: string;
   status: string;
   scheduled: string;
@@ -38,6 +39,9 @@ export interface Job {
   errorMessage?: string;
   attemptCount: number;
 }
+export const inactiveCampaignStatuses = [
+  "Draft", "Completed", "Partially Completed", "Failed", "Cancelled",
+];
 export interface Workspace {
   recipients: Recipient[];
   campaigns: Campaign[];

@@ -96,6 +96,21 @@ test("recipient edits and deletion update draft references and preserve queued s
   assert.deepEqual((await s.get("templates", "template")).recipientIds, []);
   assert.equal((await s.get("jobs", "queued")).email, "client@example.com");
 });
+test("campaign deletion requires inactive status and preserves delivery history", async () => {
+  const s = fixture();
+  await start(s, "c");
+  await assert.rejects(manage(s, "delete-campaign", { id: "c" }, "admin"), /cancel/i);
+  const campaign = await s.get("campaigns", "c");
+  await s.update("campaigns", "c", { ...campaign, status: "Cancelled" });
+  const job = await s.get("jobs", id);
+  await s.update("jobs", id, { ...job, status: "Processing" });
+  await assert.rejects(manage(s, "delete-campaign", { id: "c" }, "admin"), /finish/i);
+  await s.update("jobs", id, { ...job, status: "Sent" });
+  await manage(s, "delete-campaign", { id: "c" }, "admin");
+  assert.equal(await s.get("campaigns", "c"), null);
+  assert.equal((await s.get("jobs", id)).campaignName, campaign.name);
+  assert.equal((await s.get("jobs", id)).status, "Sent");
+});
 test("45-day retention removes completed jobs once and preserves campaign outcomes", async () => {
   const s = fixture();
   await start(s, "c");

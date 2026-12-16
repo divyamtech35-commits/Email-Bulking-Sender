@@ -1,5 +1,5 @@
 import isEmail from "validator/lib/isEmail";
-import { blank, blankDraft, type Workspace } from "./types";
+import { blank, blankDraft, inactiveCampaignStatuses, type Workspace } from "./types";
 export const preview =
   import.meta.env.DEV && import.meta.env.VITE_LOCAL_PREVIEW === "true";
 const local: Workspace = structuredClone(blank);
@@ -217,6 +217,18 @@ export async function api(
   if (op === "archive") {
     let c = local.campaigns.find((c) => c.id === p.id);
     if (c) c.archived = true;
+    return {};
+  }
+  if (op === "delete-campaign") {
+    const campaign = local.campaigns.find(c => c.id === p.id);
+    if (!campaign) return {};
+    if (!inactiveCampaignStatuses.includes(campaign.status))
+      throw Error("Cancel this campaign before deleting it.");
+    if (local.jobs.some(job => job.campaignId === p.id && ["Pending", "Retry Scheduled", "Processing"].includes(job.status)))
+      throw Error("Wait for any in-progress sends to finish before deleting this campaign.");
+    for (const job of local.jobs.filter(job => job.campaignId === p.id))
+      job.campaignName = campaign.name;
+    local.campaigns = local.campaigns.filter(c => c.id !== p.id);
     return {};
   }
   if (op === "settings") {

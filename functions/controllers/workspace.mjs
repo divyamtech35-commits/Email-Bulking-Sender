@@ -12,6 +12,10 @@ import { start } from "../services/queue.mjs";
 import { connect, disconnect, isSmtpSender } from "../services/gmail.mjs";
 import { readSheet, validateRows } from "../services/import.mjs";
 
+const inactiveCampaignStatuses = [
+  "Draft", "Completed", "Partially Completed", "Failed", "Cancelled",
+];
+
 async function updateRecipientReferences(s, previousId, nextId, tx) {
   const [drafts, templates] = await Promise.all([
     s.list("campaigns", [Query.equal("status", "Draft")], tx),
@@ -42,6 +46,7 @@ export async function manage(s, op, p, admin) {
         ({
           id,
           campaignId,
+          campaignName,
           email,
           status,
           attemptCount,
@@ -51,6 +56,7 @@ export async function manage(s, op, p, admin) {
         }) => ({
           id,
           campaignId,
+          campaignName,
           email,
           status,
           attemptCount,
@@ -260,6 +266,24 @@ export async function manage(s, op, p, admin) {
     await start(s, p.id, p.scheduled);
     return {};
   }
+  if (op === "delete-campaign") {
+    check(typeof p.id === "string" && p.id, "Campaign not found.");
+    await s.atomic(async (tx) => {
+      const campaign = await s.get("campaigns", p.id, tx);
+      if (!campaign) return;
+      check(inactiveCampaignStatuses.includes(campaign.status), "Cancel this campaign before deleting it.");
+      const jobs = await s.list("jobs", [Query.equal("parent", p.id)], tx);
+      check(
+        jobs.every(job => !["Pending", "Retry Scheduled", "Processing"].includes(job.status)),
+        "Wait for any in-progress sends to finish before deleting this campaign.",
+      );
+      for (const job of jobs) {
+        await s.update("jobs", job.id, { ...job, campaignName: campaign.name }, tx);
+      }
+      await s.del("campaigns", p.id, tx);
+    });
+    return {};
+  }
   if (["pause", "resume", "cancel", "archive"].includes(op)) {
     await s.atomic(async (tx) => {
       let c = await s.get("campaigns", p.id, tx);
@@ -268,13 +292,7 @@ export async function manage(s, op, p, admin) {
         pause: ["Scheduled", "Queued", "Sending"],
         resume: ["Paused"],
         cancel: ["Paused", "Scheduled", "Queued", "Sending"],
-        archive: [
-          "Draft",
-          "Completed",
-          "Partially Completed",
-          "Failed",
-          "Cancelled",
-        ],
+        archive: inactiveCampaignStatuses,
       };
       check(
         allowed[op].includes(c.status),
