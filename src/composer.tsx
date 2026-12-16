@@ -146,7 +146,7 @@ export function Composer({ initial }: { initial?: Edit }) {
             "Use up to 10 permitted files, 5 MB each and 15 MB total.",
           );
         up(0);
-        let id = await upload(file, "attachments", up);
+        let id = await upload(file, up);
         items.push({ id, name: file.name, size: file.size });
         field("attachments", [...items]);
       }

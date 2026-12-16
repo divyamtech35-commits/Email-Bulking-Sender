@@ -1,6 +1,6 @@
 import sanitizeHtml from "sanitize-html";
 import validator from "validator";
-import { check } from "./store.mjs";
+import { check } from "../models/workspace.mjs";
 export const emailOk = (s) =>
   typeof s === "string" && validator.isEmail(s) && !/[\r\n]/.test(s);
 export const clean = (s) =>

@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
 import "./style.css";
-import { preview, configured, account, api } from "./api";
+import { preview, account, api } from "./api";
 import { blank, pages, type Page, type Workspace } from "./types";
 import { Context, type Edit } from "./context";
 import { Button, Modal } from "./ui";
@@ -89,14 +89,10 @@ function Auth({ login }: { login: () => void }) {
           busy(true);
           try {
             if (mode === "Forgot password") {
-              await account.createRecovery({
-                email,
-                url: location.origin + location.pathname,
-              });
+              await account.createRecovery({ email });
               msg("Check your inbox for the password reset link.");
             } else if (mode === "Reset password") {
               await account.updateRecovery({
-                userId: query.get("userId")!,
                 secret: query.get("secret")!,
                 password,
               });
@@ -134,7 +130,7 @@ function Auth({ login }: { login: () => void }) {
             Password
             <input
               required
-              minLength={8}
+              minLength={mode === "Reset password" ? 12 : 1}
               type="password"
               autoComplete={
                 mode === "Reset password" ? "new-password" : "current-password"
@@ -144,7 +140,7 @@ function Auth({ login }: { login: () => void }) {
             />
           </label>
         )}
-        <Button variant="primary" disabled={wait || !configured}>
+        <Button variant="primary" disabled={wait}>
           {mode}
         </Button>
         {mode !== "Reset password" && (
@@ -158,11 +154,6 @@ function Auth({ login }: { login: () => void }) {
           >
             {mode === "Sign in" ? "Forgot password?" : "Back to sign in"}
           </button>
-        )}
-        {!configured && (
-          <small>
-            Configure the Appwrite endpoint and project ID to sign in.
-          </small>
         )}
         {message && <p role="status">{message}</p>}
       </form>
@@ -199,7 +190,7 @@ function App() {
     load(true);
     try {
       if (!preview) {
-        if (!configured || new URLSearchParams(location.search).has("secret")) {
+        if (new URLSearchParams(location.search).has("secret")) {
           session("");
           return;
         }
@@ -211,13 +202,6 @@ function App() {
           return;
         }
         session(a.name || a.email);
-        let qs = new URLSearchParams(location.search);
-        if (qs.has("code") && qs.has("state")) {
-          let p = { code: qs.get("code"), state: qs.get("state") };
-          history.replaceState(null, "", location.pathname + "#settings");
-          pageSet("Settings");
-          await api("callback", p);
-        }
       }
       await refresh();
     } catch (e) {
@@ -500,7 +484,7 @@ function App() {
                     return;
                   }
                   try {
-                    await account.deleteSession({ sessionId: "current" });
+                    await account.deleteSession();
                     session("");
                     data(blank);
                     modal("");

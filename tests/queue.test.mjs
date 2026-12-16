@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { processJob, start, reconcile } from "../functions/queue.mjs";
-import { quotaId, dayKey, hash } from "../functions/store.mjs";
-import { validateRows } from "../functions/import.mjs";
-import { clean, fill, draft } from "../functions/content.mjs";
-import manager from "../functions/manager.mjs";
+import { processJob, start, reconcile } from "../functions/services/queue.mjs";
+import { quotaId, dayKey, hash } from "../functions/models/workspace.mjs";
+import { validateRows } from "../functions/services/import.mjs";
+import { clean, fill, draft } from "../functions/services/content.mjs";
+import { createApp } from "../functions/server.mjs";
+import { once } from "node:events";
 function fixture() {
   const map = new Map();
   let tail = Promise.resolve();
@@ -50,23 +51,24 @@ function fixture() {
   map.set("campaigns/c", { ...c, id: "c" });
   map.set("private/sender", {
     email: "sender@example.com",
+    transport: "gmail-smtp",
     token: "encrypted",
   });
   return s;
 }
 const id = hash("c|r");
-const accepted = async () => async () => ({ data: { id: "gmail-id" } });
+const accepted = async () => async () => ({ messageId: "smtp-id" });
 test("concurrent workers submit a single recipient once and reserve quota", async () => {
   let s = fixture(),
     calls = 0;
   await start(s, "c");
   let prepare = async () => async () => {
     calls++;
-    return { data: { id: "msg" } };
+    return { messageId: "msg" };
   };
   await Promise.all([processJob(s, id, prepare), processJob(s, id, prepare)]);
   assert.equal(calls, 1);
-  assert.equal((await s.get("jobs", id)).gmailId, "msg");
+  assert.equal((await s.get("jobs", id)).messageId, "msg");
   assert.equal((await s.list("quota"))[0].used, 1);
   await reconcile(s, "c");
   assert.equal((await s.get("campaigns", "c")).status, "Completed");
@@ -126,18 +128,18 @@ test("exhausted quota leaves job pending", async () => {
   await processJob(s, id, async () => () => assert.fail());
   assert.equal((await s.get("jobs", id)).status, "Pending");
 });
-test("429 backs off, permanent rejection fails and attempts are bounded", async () => {
+test("SMTP 451 backs off, permanent rejection fails and attempts are bounded", async () => {
   for (let [status, attempt, expected] of [
-    [429, 0, "Retry Scheduled"],
-    [400, 0, "Failed"],
-    [429, 2, "Failed"],
+    [451, 0, "Retry Scheduled"],
+    [550, 0, "Failed"],
+    [451, 2, "Failed"],
   ]) {
     let s = fixture();
     await start(s, "c");
     let j = await s.get("jobs", id);
     await s.update("jobs", id, { ...j, attemptCount: attempt });
     await processJob(s, id, async () => async () => {
-      throw { response: { status } };
+      throw { responseCode: status };
     });
     assert.equal((await s.get("jobs", id)).status, expected);
   }
@@ -187,11 +189,27 @@ test("quota rolls over at local midnight", () => {
     "2026-12-15",
   );
 });
-test("manager requires Appwrite authentication", async () => {
-  let r = await manager({
-    req: { headers: {} },
-    res: { json: (body, status) => ({ body, status }) },
-    error: () => {},
-  });
-  assert.equal(r.status, 401);
+test("the HTTP workspace requires authentication and rejects a foreign origin", async () => {
+  const origin = "http://localhost:5173",
+    app = createApp({}, origin);
+  app.listen(0, "127.0.0.1");
+  await once(app, "listening");
+  try {
+    const url = "http://127.0.0.1:" + app.address().port + "/api/workspace";
+    assert.equal(
+      (await fetch(url, { method: "POST", headers: { origin } })).status,
+      401,
+    );
+    assert.equal(
+      (
+        await fetch(url, {
+          method: "POST",
+          headers: { origin: "https://example.com" },
+        })
+      ).status,
+      403,
+    );
+  } finally {
+    await new Promise((resolve) => app.close(resolve));
+  }
 });

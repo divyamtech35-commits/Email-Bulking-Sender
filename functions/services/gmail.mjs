@@ -1,16 +1,10 @@
-import { google } from "googleapis";
+import nodemailer from "nodemailer";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { convert } from "html-to-text";
 import { fileTypeFromBuffer } from "file-type";
-import { hash, check } from "./store.mjs";
+import { check } from "../models/workspace.mjs";
 import { clean, fill, emailOk } from "./content.mjs";
-const oauth = () =>
-  new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    process.env.OAUTH_REDIRECT_URL,
-  );
 function key() {
   let k = Buffer.from(process.env.TOKEN_KEY || "", "base64");
   check(k.length === 32, "Configure the sender encryption key.");
@@ -30,75 +24,58 @@ function open(value) {
   d.setAuthTag(tag);
   return Buffer.concat([d.update(data), d.final()]).toString();
 }
-export async function connect(s, admin) {
-  key();
-  let state = randomBytes(32).toString("hex");
-  await s.create("states", hash(state), {
-    admin,
-    expires: Date.now() + 600000,
-  });
-  return {
-    url: oauth().generateAuthUrl({
-      access_type: "offline",
-      prompt: "consent",
-      scope: ["openid", "email", "https://www.googleapis.com/auth/gmail.send"],
-      state,
-    }),
-  };
+export function isSmtpSender(sender) {
+  return sender?.transport === "gmail-smtp" && !sender.revoked;
 }
-export async function callback(s, admin, { state, code }) {
-  let id = hash(String(state));
-  await s.atomic(async (tx) => {
-    let v = await s.get("states", id, tx);
-    check(
-      v?.admin === admin && v.expires > Date.now(),
-      "Connection request expired. Connect Gmail again.",
-    );
-    await s.del("states", id, tx);
+
+function transport(email, password) {
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: { user: email, pass: password },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
   });
-  let auth = oauth(),
-    { tokens } = await auth.getToken(code);
-  check(
-    tokens.scope
-      ?.split(" ")
-      .includes("https://www.googleapis.com/auth/gmail.send"),
-    "Grant the Gmail sending permission to connect.",
-  );
-  let ticket = await auth.verifyIdToken({
-    idToken: tokens.id_token,
-    audience: process.env.GOOGLE_CLIENT_ID,
-  });
-  let p = ticket.getPayload();
-  check(
-    p.email_verified && emailOk(p.email) && tokens.refresh_token,
-    "Google did not authorize offline sending.",
-  );
-  let sender = { email: p.email, token: seal(tokens.refresh_token) };
+}
+
+export async function connect(s, input) {
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  const password = typeof input.appPassword === "string" ? input.appPassword.replace(/\s/g, "") : "";
+  check(emailOk(email), "Enter a valid Gmail or Google Workspace email address.");
+  check(/^[a-zA-Z0-9]{16}$/.test(password), "Enter your 16-character Google App Password.");
+  const token = seal(password);
+  const smtp = transport(email, password);
+  try {
+    await smtp.verify();
+  } catch (error) {
+    check(false, error.code === "EAUTH"
+      ? "Gmail rejected the sign-in. Check your email address and Google App Password."
+      : "Could not connect to Gmail SMTP. Check that outbound port 465 is available.");
+  } finally {
+    smtp.close();
+  }
+  const sender = { email, token, transport: "gmail-smtp" };
   await s.atomic(async (tx) => {
-    let old = await s.get("private", "sender", tx);
+    const old = await s.get("private", "sender", tx);
     await s[old ? "update" : "create"]("private", "sender", sender, tx);
   });
   return {};
 }
+
 export async function disconnect(s) {
-  let sender = await s.get("private", "sender");
-  if (sender) {
-    try {
-      await oauth().revokeToken(open(sender.token));
-    } catch (e) {
-      if (e.response?.status !== 400) throw e;
-    }
-    await s.del("private", "sender");
-  }
+  await s.atomic(tx => s.del("private", "sender", tx));
   return {};
 }
+
 export async function buildMime(s, msg, r, sender) {
   check(emailOk(r.email), "Invalid recipient address.");
   const attachments = [];
   let total = 0;
   for (let a of msg.attachments) {
-    let opt = { bucketId: "attachments", fileId: a.id },
-      f = await s.storage.getFile(opt);
+    const opt = { fileId: a.id };
+    const f = await s.storage.getFile(opt);
     total += f.sizeOriginal;
     check(
       f.sizeOriginal <= 5 * 1024 ** 2 && total <= 15 * 1024 ** 2,
@@ -133,14 +110,13 @@ export async function buildMime(s, msg, r, sender) {
 }
 export async function prepare(s, msg, r, sender) {
   const raw = await buildMime(s, msg, r, sender);
-  let auth = oauth();
-  auth.setCredentials({ refresh_token: open(sender.token) });
-  await auth.getAccessToken();
-  return () =>
-    google
-      .gmail({ version: "v1", auth })
-      .users.messages.send(
-        { userId: "me", requestBody: { raw: raw.toString("base64url") } },
-        { retry: false, timeout: 20000 },
-      );
+  const password = open(sender.token);
+  return async () => {
+    const smtp = transport(sender.email, password);
+    try {
+      return await smtp.sendMail({ envelope: {from: sender.email, to: [r.email]}, raw });
+    } finally {
+      smtp.close();
+    }
+  };
 }

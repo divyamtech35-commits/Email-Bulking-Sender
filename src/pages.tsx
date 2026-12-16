@@ -410,7 +410,8 @@ export function Settings() {
     [limit, setLimit] = useState(w.limit),
     [interval, setInterval] = useState(w.interval),
     [timezone, tz] = useState(w.timezone),
-    [confirm, ask] = useState(false);
+    [confirm, ask] = useState(false),
+    [connecting, setConnecting] = useState(false);
   return (
     <>
       <div className="pagehead">
@@ -431,23 +432,13 @@ export function Settings() {
         {preview && (
           <small>
             Local preview · Changes last until this page reloads. Configure
-            Appwrite to connect a sender.
+            the MailFlow server to connect a sender.
           </small>
         )}
         <Button
-          disabled={busy}
-          onClick={async () => {
-            if (w.sender) {
-              ask(true);
-              return;
-            }
-            try {
-              let v = await run("connect");
-              location.assign(v.url);
-            } catch (e) {
-              notify((e as Error).message);
-            }
-          }}
+          type="button"
+          disabled={busy || preview}
+          onClick={() => w.sender ? ask(true) : setConnecting(true)}
         >
           {w.sender ? <Unlink size={15} /> : <Link size={15} />}{" "}
           {w.sender ? "Disconnect Gmail" : "Connect Gmail"}
@@ -505,6 +496,29 @@ export function Settings() {
           Save preferences
         </Button>
       </form>
+      {connecting && (
+        <Modal title="Connect Gmail SMTP" close={() => setConnecting(false)}>
+          <form className="form" onSubmit={async (event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            try {
+              await run("connect", {
+                email: fields.get("email"),
+                appPassword: fields.get("appPassword"),
+              });
+              setConnecting(false);
+              notify("Gmail SMTP connected.");
+            } catch (error) {
+              notify((error as Error).message);
+            }
+          }}>
+            <label>Gmail address<input name="email" type="email" required /></label>
+            <label>Google App Password<input name="appPassword" type="password" autoComplete="new-password" required /></label>
+            <p>Enable 2-Step Verification and create an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App Password</a> in your Google Account.</p>
+            <Button variant="primary" disabled={busy}>{busy ? "Checking connection..." : "Connect"}</Button>
+          </form>
+        </Modal>
+      )}
       {confirm && (
         <Modal title="Disconnect Gmail?" close={() => ask(false)}>
           <p>Queued emails will wait until this sender is reconnected.</p>

@@ -1,5 +1,12 @@
-import { hash, now, defaults, quotaId, check, Query } from "./store.mjs";
-import { prepare } from "./gmail.mjs";
+import {
+  hash,
+  now,
+  defaults,
+  quotaId,
+  check,
+  Query,
+} from "../models/workspace.mjs";
+import { prepare, isSmtpSender } from "./gmail.mjs";
 const live = ["Queued", "Scheduled", "Sending"];
 export const terminal = [
   "Sent",
@@ -14,7 +21,7 @@ export async function start(s, id, time) {
     let c = await s.get("campaigns", id, tx),
       sender = await s.get("private", "sender", tx);
     check(c?.status === "Draft", "Only drafts can be started.");
-    check(sender && !sender.revoked, "Connect Gmail first.");
+    check(isSmtpSender(sender), "Connect Gmail first.");
     check(
       c.subject && c.html && c.recipientIds.length,
       "Add a subject, message and recipients.",
@@ -44,7 +51,7 @@ export async function start(s, id, time) {
         processing: null,
         lease: null,
         sent: null,
-        gmailId: null,
+        messageId: null,
         idempotencyKey: key,
         errorCode: null,
         errorMessage: null,
@@ -119,7 +126,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
     let c = await s.get("campaigns", j.campaignId, tx);
     if (!c || !live.includes(c.status)) return;
     let sender = await s.get("private", "sender", tx);
-    if (!sender || sender.revoked || sender.email !== c.sender) return;
+    if (!isSmtpSender(sender) || sender.email !== c.sender) return;
     let cfg = (await s.get("private", "settings", tx)) || defaults,
       clock = await s.get("private", "clock", tx),
       quota = await s.get("quota", quotaId(sender.email, cfg.timezone), tx);
@@ -151,20 +158,6 @@ export async function processJob(s, id, prepareMessage = prepare) {
   try {
     send = await prepareMessage(s, c, j.recipient, sender);
   } catch (e) {
-    if (e.response?.data?.error === "invalid_grant") {
-      await s.atomic(async (tx) => {
-        let current = await s.get("private", "sender", tx);
-        if (current?.token === sender.token)
-          await s.update(
-            "private",
-            "sender",
-            { ...current, revoked: true },
-            tx,
-          );
-      });
-      await finish("Pending", { errorMessage: "Reconnect Gmail to resume." });
-      return;
-    }
     if (
       e.code === 429 ||
       e.code >= 500 ||
@@ -209,7 +202,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
     if (!live.includes(campaign.status)) return stop("Pending");
     if (await s.get("suppression", hash(j.email), tx)) return stop("Skipped");
     let currentSender = await s.get("private", "sender", tx);
-    if (currentSender?.revoked || currentSender?.token !== sender.token)
+    if (!isSmtpSender(currentSender) || currentSender.token !== sender.token)
       return stop("Pending");
     let cfg = (await s.get("private", "settings", tx)) || defaults,
       qid = quotaId(sender.email, cfg.timezone),
@@ -246,28 +239,33 @@ export async function processJob(s, id, prepareMessage = prepare) {
   try {
     response = await send();
   } catch (e) {
-    let status = e.response?.status,
-      reason = e.response?.data?.error?.errors?.[0]?.reason;
-    let temp =
-      status === 429 ||
-      [
-        "rateLimitExceeded",
-        "userRateLimitExceeded",
-        "dailyLimitExceeded",
-      ].includes(reason);
-    let state =
-      temp && j.attemptCount + 1 < j.maxAttempts
-        ? "Retry Scheduled"
-        : !status || status >= 500 || status === 408
-          ? "Unknown Delivery State"
-          : "Failed";
+    const status = e.responseCode;
+    const temporary = status >= 400 && status < 500;
+    if (e.code === "EAUTH" && !temporary) {
+      await s.atomic(async tx => {
+        const current = await s.get("private", "sender", tx);
+        if (current?.token === sender.token)
+          await s.update("private", "sender", { ...current, revoked: true }, tx);
+      });
+      await finish("Pending", {
+        errorCode: "smtp-auth",
+        errorMessage: "Gmail rejected the App Password. Reconnect Gmail to resume.",
+        attemptCount: j.attemptCount,
+        dispatch: false,
+      });
+      return;
+    }
+    const refused = status >= 400 && status < 600;
+    const state = temporary && j.attemptCount + 1 < j.maxAttempts
+      ? "Retry Scheduled"
+      : refused ? "Failed" : "Unknown Delivery State";
     await finish(state, {
       errorCode: String(status || "transport"),
       errorMessage:
         state === "Unknown Delivery State"
           ? "Gmail acceptance could not be confirmed."
-          : temp
-            ? "Google sending limit reached."
+          : temporary
+            ? "Gmail temporarily rejected this submission."
             : "Gmail rejected this submission.",
       scheduled:
         state === "Retry Scheduled"
@@ -280,7 +278,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
   }
   await finish("Sent", {
     sent: now(),
-    gmailId: response.data.id,
+    messageId: response.messageId,
     errorCode: null,
     errorMessage: null,
   });

@@ -28,7 +28,7 @@ export function Importer() {
       up(0);
       set(null);
       consent(false);
-      let fileId = await upload(f, "imports", up),
+      let fileId = await upload(f, up),
         data: Sheet = await api("sheet", { fileId });
       id(fileId);
       name(f.name);

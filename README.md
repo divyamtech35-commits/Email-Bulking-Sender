@@ -1,75 +1,59 @@
 # MailFlow
 
-MailFlow is a single-administrator email workspace for a business sending about 50–60 individual messages per day. The React/Vite Site uses TypeScript, Tailwind, Radix-based shadcn/ui components, Lucide and Recharts. Two Node.js Appwrite Functions handle campaign operations and scheduled delivery. Persistent records use TablesDB, the current Appwrite Databases API.
+MailFlow is a React application with a Node.js 24 backend and MySQL 8.0 or newer. It imports CSV and XLSX recipients, manages private attachments, schedules Gmail campaigns, and tracks submission results. The service starts work asynchronously after a campaign is queued and checks for due jobs every 15 seconds. Queue records survive a service restart.
+
+## Set up MySQL
+
+Create a database using a MySQL administrator. Use a generated password for the database service account.
+
+```sql
+CREATE DATABASE mailflow CHARACTER SET utf8mb4;
+CREATE USER 'mailflow'@'127.0.0.1' IDENTIFIED BY 'REPLACE_WITH_A_STRONG_PASSWORD';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE ON mailflow.* TO 'mailflow'@'127.0.0.1';
+```
+
+Install dependencies and copy the backend environment template in PowerShell.
+
+```powershell
+npm ci
+npm ci --prefix functions
+Copy-Item .env.server.example .env.server
+```
+
+Edit .env.server with the database URL and initial admin email. URL-encode special characters in the database password. Keep the file private. For remote MySQL, set MYSQL_TLS=true and set MYSQL_TLS_CA_FILE if your provider supplies a CA bundle. For local MySQL using caching_sha2_password without TLS, set MYSQL_SERVER_PUBLIC_KEY_FILE to the trusted server public_key.pem. On a default Windows MySQL80 installation it is under C:/ProgramData/MySQL/MySQL Server 8.0/Data/. If that directory is restricted, copy only the public key to a readable location using an administrator account. [MySQL authentication](https://dev.mysql.com/doc/refman/8.0/en/caching-sha2-pluggable-authentication.html)
+
+Bootstrap the schema and administrator in PowerShell 7.
+
+```powershell
+$env:ADMIN_PASSWORD = Read-Host 'Enter the initial administrator password' -MaskInput
+node --env-file=.env.server functions/provision.mjs
+Remove-Item Env:ADMIN_PASSWORD
+```
+
+Use a password of at least 12 characters. To intentionally reset it, pass --reset-admin to the provisioning command. Changing the administrator password invalidates existing sessions. After initialization, the runtime database user only needs SELECT, INSERT, UPDATE and DELETE.
 
 ## Run locally
 
-Use Node 24 and npm. From the project root:
+Start the backend with `node --env-file=.env.server functions/server.mjs`. In a second terminal, run `npm run dev`. Open the URL that matches PUBLIC_ORIGIN exactly. The Vite proxy passes requests to the backend at port 3000. VITE_LOCAL_PREVIEW=true in .env enables an optional in-memory UI preview.
 
-```sh
-npm ci
-npm ci --prefix functions
-npm run dev
-```
+## Gmail SMTP and password recovery
 
-Open the URL printed by Vite. An unconfigured development server provides an empty in-memory preview. Import a file, edit a message, save a draft or explore reports. Reloading clears this preview. Production builds require Appwrite authentication.
+MailFlow sends through Nodemailer over TLS at smtp.gmail.com:465. Enable 2-Step Verification and create a [Google App Password](https://myaccount.google.com/apppasswords). Use a Gmail or Google Workspace account that supports App Passwords. [Google App Password help](https://support.google.com/accounts/answer/185833)
 
-```sh
-npm test
-npm run build
-```
+MailFlow encrypts the App Password using TOKEN_KEY in .env.server. If you are setting this key for the first time, generate it with `node -p "require('crypto').randomBytes(32).toString('base64')"` and keep it private. Keep the same key across restarts.
 
-## Appwrite and administrator setup
+In MailFlow, open **Settings > Connect Gmail** and enter your Gmail address and App Password. MailFlow verifies authentication before saving the sender. If you previously connected via OAuth, reconnect using the same address to resume its queued campaigns. Use **Create Campaign > Send test** to queue a message for an inbox you control and check **Email History** for its status.
 
-1. Create a dedicated Appwrite Cloud project with TablesDB transactions and a plan supporting one-minute scheduled functions. Free and Education plans support intervals of at least an hour. [Scheduling](https://appwrite.io/docs/products/functions/execute)
-2. Before exposing the Site, create the initial administrator in **Auth → Users → Create user**. Use the client's recovery address and a password from a password manager. Save the user ID. Enable email/password sessions and disable unused authentication methods. Register the final Site hostname as a web platform. Add localhost for authenticated local development.
-3. Set `APPWRITE_ENDPOINT` (regional URL ending in /v1), `APPWRITE_PROJECT_ID`, `ADMIN_ID` and `PROVISION_KEY` in a private terminal environment. Give the temporary server key users.read, project.policies.write and read/write scopes for databases, tables, columns, indexes, buckets and functions. Run `node functions/provision.mjs` and revoke the key afterward.
-4. Provisioning requires exactly one existing user and sets the project's user limit to one. This prevents public account creation while the administrator exists. Every manager operation also verifies the administrator ID with Appwrite Auth. [Appwrite user limits](https://github.com/orgs/appwrite/discussions/6049)
-5. The script creates the mailflow database and campaigns, jobs, recipients, templates, suppression, states, private and quota tables. Each row stores its application payload and indexed status, due time and campaign ID. Tables are server-only. The imports and attachments buckets permit only the administrator to create and read files. Bucket permissions control all file access. The client cannot overwrite queued attachments.
+Configure SMTP_URL and RESET_FROM if you also want emailed password-reset links. Initial admin creation and CLI recovery use the provisioning script.
 
-## Deploy from GitHub
+## Backend structure
 
-Push the repository to the client's private GitHub repository. Connect each provisioned function to that repository and select the release branch. For both functions set the root directory to `functions`, runtime to Node 24 and build command to `npm ci --omit=dev`.
+`functions/models` owns database records, `functions/controllers` handles authentication and workspace actions, and `functions/views` serves the built React interface. `functions/routes` maps requests to controllers, `functions/services` contains campaign, Gmail, and import logic, `functions/workers` processes the queue, and `functions/db` contains the connection and schema.
 
-| Function         | Entry point | Execute access                     | Trigger                     |
-| ---------------- | ----------- | ---------------------------------- | --------------------------- |
-| campaign-manager | manager.mjs | Administrator's Appwrite user role | Authenticated SDK execution |
-| email-worker     | worker.mjs  | Empty client execution ACL         | One-minute interval         |
+## Deploy
 
-Both functions use runtime-generated keys scoped to rows.read, rows.write and files.read. Keep function execution logging disabled to minimize retention of recipient data and OAuth codes. Use SDK execution for the manager. The worker runs independently of browser sessions. [Appwrite Functions](https://appwrite.io/docs/products/functions/develop)
+Build with `npm run build`. Run the Node service from the repository root with `node --env-file=.env.server functions/server.mjs`. Use a supervised Node process with HTTPS through a reverse proxy. Set PUBLIC_ORIGIN to the exact browser origin so Secure cookies and origin checks work. Set HOST for the hosting environment and keep database credentials and TOKEN_KEY on the server.
 
-Configure the following sensitive environment variables on both functions. Also set ADMIN_ID on the manager.
+Back up the MySQL database, which includes uploaded files. The schema starts empty. Export and retain any earlier workspace data before switching. Setup does not transfer existing records, sessions or files.
 
-| Variable             | Value                                                         |
-| -------------------- | ------------------------------------------------------------- |
-| GOOGLE_CLIENT_ID     | Web application OAuth client ID                               |
-| GOOGLE_CLIENT_SECRET | OAuth client secret                                           |
-| OAUTH_REDIRECT_URL   | Exact HTTPS root URL of the Site including the trailing slash |
-| TOKEN_KEY            | A cryptographically random 32-byte key encoded in base64      |
-
-Generate TOKEN_KEY in a private terminal with `openssl rand -base64 32`. Store the same key on both functions and keep a secure backup. To rotate it, disconnect Gmail, deploy both functions with the replacement and reconnect. Appwrite injects its endpoint and project ID at execution time.
-
-In Appwrite Sites connect the repository at its root. Select React/Vite, install with `npm ci`, build with `npm run build` and publish `dist`. Set the public Vite values in .env.example before building. Use HTTPS and register the precise hostname with Appwrite. A custom API domain under the same registrable domain as the Site avoids third-party session cookie restrictions. [Sites deployment](https://appwrite.io/docs/products/sites/quick-start/react)
-
-## Google Cloud and OAuth
-
-1. Enable the Gmail API in the client's Google Cloud project. Configure Google Auth Platform branding, contact details, authorized domain, audience and data access. Choose Internal for an eligible Workspace organization or External for other accounts.
-2. Create a Web application OAuth client. Register the exact OAUTH_REDIRECT_URL as an authorized redirect URI. The Site forwards the returned code using the administrator's session. The manager consumes a ten-minute, single-use state bound to the administrator, verifies the ID token and encrypts the offline refresh token with AES-256-GCM.
-3. Request openid and email to identify the sender and gmail.send to submit messages. Add the sender as a test user when an external consent screen is in Testing. Testing refresh tokens for these scopes generally expire after seven days. A Workspace administrator may need to approve the app. For an external production release, publish the consent screen and complete Google's sensitive-scope verification where applicable. Prepare the verified domain, privacy policy and scope justification. [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) · [Token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
-4. Sign in and use **Settings → Connect Gmail**. Confirm the connected address and send a test. The server refreshes access tokens and submits separate MIME messages with plain-text and HTML parts. Disconnect revokes authorization. Revoked credentials require reconnection. [OAuth web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server) · [Gmail submission](https://developers.google.com/workspace/gmail/api/guides/sending)
-
-## Import and delivery semantics
-
-The first worksheet or CSV header defines available fields. Imports support 2,000 recipients, 40 columns and a 2 MB file. Review the mapping and invalid records, then confirm the basis for contact. Server validation rechecks the file, existing recipients and suppression list. Stable address-derived IDs protect concurrent imports.
-
-Each campaign supports up to 90 recipients so enqueue and cancellation fit a 100-operation transaction budget. Starting or scheduling freezes content, references immutable attachments and snapshots recipient fields. Each campaign-recipient pair has a deterministic job ID. Duplicating a campaign creates a new draft.
-
-The worker claims jobs transactionally, prepares MIME, rechecks campaign and suppression state, and reserves quota and sender spacing before dispatch. Quota counts dispatch reservations including tests and uncertain outcomes. The default is 60 per sender per day in Asia/Kolkata, with at least 60 seconds between messages. Gmail's own limits continue to apply. [Appwrite transactions](https://appwrite.io/docs/products/databases/transactions)
-
-An expired lease before dispatch can be reclaimed. An ambiguous transport failure or expired lease after dispatch enters **Unknown Delivery State**. Check the sender's Sent folder before initiating any follow-up. Pause and cancel prevent future dispatches. An in-flight request can finish. **Sent** means Gmail accepted the submission.
-
-## Live acceptance checks
-
-Use a staging Appwrite project, a test sender and a recipient mailbox controlled by the client. Verify login, password recovery, unauthorized request rejection, private uploads, OAuth connect/disconnect and one message with an attachment. Trigger overlapping workers against a single job. Confirm one Gmail message, its recipient and personalized content, the message ID, quota reservation and campaign progress. Check pause, resume, cancellation and the quota boundary before activating production.
-
-Local tests use an in-memory transactional adapter and simulated Gmail transport. Cloud permissions, provider behavior and delivery require a deployed project and access to the test mailbox.
+Run `npm test` for local checks. Before sending a live campaign, verify sign-in, an Excel import, attachments, Gmail SMTP authentication, and delivery of one test email.

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readSheet } from "../functions/import.mjs";
-import { buildMime } from "../functions/gmail.mjs";
+import { readSheet } from "../functions/services/import.mjs";
+import { buildMime, connect, prepare } from "../functions/services/gmail.mjs";
 const require = createRequire(
   new URL("../functions/package.json", import.meta.url),
 );
@@ -63,4 +63,44 @@ test("Gmail MIME has one recipient, plain and HTML parts, and validated attachme
     buildMime(storage("details.pdf", Buffer.from("not a pdf")), message, r, s),
     /Unsupported attachment/,
   );
+});
+
+
+test("Gmail SMTP verifies credentials, encrypts them, and sends one addressed message", async (t) => {
+  const { default: nodemailer } = await import("../functions/node_modules/nodemailer/dist/esm/nodemailer.js");
+  let sender;
+  let sent;
+  const smtp = t.mock.method(nodemailer, "createTransport", () => ({
+    verify: async () => true,
+    close() {},
+    async sendMail(message) {
+      sent = message;
+      return { messageId: "<smtp-test@example.com>" };
+    },
+  }));
+  const previousKey = process.env.TOKEN_KEY;
+  process.env.TOKEN_KEY = Buffer.alloc(32, 1).toString("base64");
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.TOKEN_KEY;
+    else process.env.TOKEN_KEY = previousKey;
+  });
+  const s = {
+    atomic: async (fn) => fn(),
+    get: async () => null,
+    async create(_table, _id, value) { sender = value; },
+  };
+  const appPassword = "abcd efgh ijkl mnop";
+  await connect(s, { email: "sender@gmail.com", appPassword });
+  assert.equal(sender.transport, "gmail-smtp");
+  assert.notEqual(sender.token, appPassword.replaceAll(" ", ""));
+  const recipient = { email: "recipient@example.com", fields: {} };
+  const message = { senderName: "MailFlow", subject: "Test", html: "<p>Test</p>", attachments: [] };
+  const dispatch = await prepare(s, message, recipient, sender);
+  assert.equal((await dispatch()).messageId, "<smtp-test@example.com>");
+  assert.deepEqual(sent.envelope, { from: sender.email, to: [recipient.email] });
+  const [options] = smtp.mock.calls[1].arguments;
+  assert.equal(options.host, "smtp.gmail.com");
+  assert.equal(options.port, 465);
+  assert.equal(options.secure, true);
+  assert.equal(options.auth.pass, appPassword.replaceAll(" ", ""));
 });

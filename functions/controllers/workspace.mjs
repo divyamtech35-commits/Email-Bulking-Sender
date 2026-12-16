@@ -1,6 +1,4 @@
-import { Account, Client } from "node-appwrite";
 import {
-  store,
   hash,
   defaults,
   quotaId,
@@ -8,12 +6,12 @@ import {
   ID,
   check,
   Query,
-} from "./store.mjs";
-import { draft, emailOk } from "./content.mjs";
-import { start, processJob } from "./queue.mjs";
-import { connect, callback, disconnect } from "./gmail.mjs";
-import { readSheet, validateRows } from "./import.mjs";
-async function manage(s, op, p, admin) {
+} from "../models/workspace.mjs";
+import { draft, emailOk } from "../services/content.mjs";
+import { start } from "../services/queue.mjs";
+import { connect, disconnect, isSmtpSender } from "../services/gmail.mjs";
+import { readSheet, validateRows } from "../services/import.mjs";
+export async function manage(s, op, p, admin) {
   if (op === "records") {
     check(
       ["campaigns", "templates", "recipients", "jobs", "suppression"].includes(
@@ -54,15 +52,14 @@ async function manage(s, op, p, admin) {
     let settings = cfg || defaults;
     return {
       ...settings,
-      sender: sender && !sender.revoked ? sender.email : "",
+      sender: isSmtpSender(sender) ? sender.email : "",
       used: sender
         ? (await s.get("quota", quotaId(sender.email, settings.timezone)))
             ?.used || 0
         : 0,
     };
   }
-  if (op === "connect") return connect(s, admin);
-  if (op === "callback") return callback(s, admin, p);
+  if (op === "connect") return connect(s, p);
   if (op === "disconnect") return disconnect(s);
   if (op === "settings") {
     let { limit, timezone, interval } = p;
@@ -149,7 +146,7 @@ async function manage(s, op, p, admin) {
         rid = hash(email),
         sender = await s.get("private", "sender");
       check(
-        sender && !sender.revoked && data.subject && data.html,
+        isSmtpSender(sender) && data.subject && data.html,
         "Connect Gmail and enter a subject and message.",
       );
       let jid = hash(id + "|" + rid);
@@ -183,7 +180,7 @@ async function manage(s, op, p, admin) {
             processing: null,
             lease: null,
             sent: null,
-            gmailId: null,
+            messageId: null,
             idempotencyKey: jid,
             errorCode: null,
             errorMessage: null,
@@ -192,8 +189,7 @@ async function manage(s, op, p, admin) {
           tx,
         );
       });
-      await processJob(s, jid);
-      return { id, status: (await s.get("jobs", jid)).status };
+      return { id, status: "Pending" };
     }
     await s.atomic(async (tx) => {
       let old = await s.get(table, id, tx);
@@ -273,30 +269,3 @@ async function manage(s, op, p, admin) {
   }
   throw Object.assign(new Error("Unknown operation."), { public: true });
 }
-export default async ({ req, res, error }) => {
-  try {
-    let jwt = req.headers["x-appwrite-user-jwt"];
-    if (!jwt) return res.json({ error: "Sign in to continue." }, 401);
-    let client = new Client()
-        .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
-        .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
-        .setJWT(jwt),
-      account = await new Account(client).get();
-    if (account.$id !== process.env.ADMIN_ID)
-      return res.json({ error: "Administrator access required." }, 403);
-    let { op, p = {} } = req.bodyJson;
-    return res.json(await manage(store(req), op, p, account.$id));
-  } catch (e) {
-    error("Manager request failed: " + String(e.code || e.name));
-    return res.json(
-      {
-        error: e.public
-          ? e.message
-          : e.code === 409
-            ? "Another change was made. Refresh and try again."
-            : "Request failed. Check the connection and try again.",
-      },
-      e.public ? 400 : e.code === 409 ? 409 : 500,
-    );
-  }
-};

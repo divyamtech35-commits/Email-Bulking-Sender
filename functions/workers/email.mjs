@@ -1,8 +1,8 @@
-import { store, Query, now } from "./store.mjs";
-import { processJob, reconcile } from "./queue.mjs";
-export default async ({ req, res, error }) => {
-  let s = store(req),
-    count = 0;
+import { isSmtpSender } from "../services/gmail.mjs";
+import { Query, now } from "../models/workspace.mjs";
+import { processJob, reconcile } from "../services/queue.mjs";
+export async function runWorker(s, error = console.error) {
+  let count = 0;
   const sender = await s.get("private", "sender");
   let jobs = await s.list("jobs", [
     Query.equal("status", ["Processing", "Pending", "Retry Scheduled"]),
@@ -14,7 +14,8 @@ export default async ({ req, res, error }) => {
     let c = await s.get("campaigns", j.campaignId);
     if (
       j.status !== "Processing" &&
-      (!sender || sender.revoked || c?.sender !== sender.email ||
+      (!isSmtpSender(sender) ||
+        c?.sender !== sender.email ||
         !["Queued", "Scheduled", "Sending"].includes(c?.status))
     )
       continue;
@@ -33,5 +34,5 @@ export default async ({ req, res, error }) => {
       error("Reconciliation deferred for " + c.id),
     );
   }
-  return res.json({ processed: count });
-};
+  return { processed: count };
+}

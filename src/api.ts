@@ -1,52 +1,64 @@
 import isEmail from "validator/lib/isEmail";
-import {
-  Account,
-  Client,
-  Functions,
-  Storage,
-  ID,
-  ExecutionMethod,
-} from "appwrite";
 import { blank, blankDraft, type Workspace } from "./types";
-export const configured = !!(
-  import.meta.env.VITE_APPWRITE_PROJECT_ID &&
-  import.meta.env.VITE_APPWRITE_ENDPOINT
-);
-export const preview = !configured && import.meta.env.DEV;
-const client = new Client();
-if (configured)
-  client
-    .setEndpoint(import.meta.env.VITE_APPWRITE_ENDPOINT)
-    .setProject(import.meta.env.VITE_APPWRITE_PROJECT_ID);
-export const account = new Account(client);
-const functions = new Functions(client),
-  storage = new Storage(client);
-const local: Workspace = structuredClone(blank),
-  files = new Map<string, File>();
-// The development workspace is session-memory only. Production always requires Appwrite.
+export const preview =
+  import.meta.env.DEV && import.meta.env.VITE_LOCAL_PREVIEW === "true";
+const local: Workspace = structuredClone(blank);
+const files = new Map<string, File>();
+
+async function post(path: string, op: string, p: Record<string, unknown> = {}) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ op, p }),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload)
+    throw Error(payload?.error || "The MailFlow server is unavailable.");
+  return payload;
+}
+const authenticate = (op: string, p?: Record<string, unknown>) =>
+  post("/api/auth", op, p);
+export const account = {
+  get: () => authenticate("me"),
+  createEmailPasswordSession: (p: { email: string; password: string }) =>
+    authenticate("login", p),
+  createRecovery: (p: { email: string }) => authenticate("recover", p),
+  updateRecovery: (p: { secret: string; password: string }) =>
+    authenticate("reset", p),
+  deleteSession: () => authenticate("logout"),
+};
 export async function upload(
   file: File,
-  bucket: string,
   progress: (n: number) => void,
-) {
+): Promise<string> {
   if (preview) {
-    let id = crypto.randomUUID();
+    const id = crypto.randomUUID();
     files.set(id, file);
     progress(100);
     return id;
   }
-  let f = await storage.createFile({
-    bucketId: bucket,
-    fileId: ID.unique(),
-    file,
-    onProgress: (e) => progress(Math.round(e.progress)),
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/files");
+    request.responseType = "json";
+    request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+    request.upload.onprogress = (e) => {
+      if (e.lengthComputable) progress(Math.round((100 * e.loaded) / e.total));
+    };
+    request.onerror = () => reject(Error("Upload failed."));
+    request.onload = () => {
+      if (request.status === 201 && request.response?.id)
+        resolve(request.response.id);
+      else reject(Error(request.response?.error || "Upload failed."));
+    };
+    request.send(file);
   });
-  return f.$id;
 }
 export async function viewFile(id: string) {
-  let file = files.get(id);
-  if (file) return URL.createObjectURL(file);
-  return String(storage.getFileView({ bucketId: "attachments", fileId: id }));
+  const file = files.get(id);
+  return file
+    ? URL.createObjectURL(file)
+    : "/api/files/" + encodeURIComponent(id);
 }
 async function localSheet(id: string) {
   let file = files.get(id);
@@ -124,24 +136,8 @@ export function inspect(sheet: Sheet, m: Mapping, w: Workspace) {
   return { invalid, valid, duplicates, suppressed };
 }
 // Commands use different payloads according to the manager operation.
-async function remote(op: string, p: Record<string, any> = {}): Promise<any> {
-  if (!configured) throw Error("Configure Appwrite to access this workspace.");
-  const e = await functions.createExecution({
-    functionId: import.meta.env.VITE_MANAGER_ID || "campaign-manager",
-    body: JSON.stringify({ op, p }),
-    async: false,
-    method: ExecutionMethod.POST,
-  });
-  let data;
-  try {
-    data = JSON.parse(e.responseBody);
-  } catch {
-    throw Error("The campaign service is unavailable.");
-  }
-  if (e.responseStatusCode >= 400 || data.error)
-    throw Error(data.error || "Request failed.");
-  return data;
-}
+const remote = (op: string, p: Record<string, unknown> = {}) =>
+  post("/api/workspace", op, p);
 export async function api(
   op: string,
   p: Record<string, any> = {},
@@ -220,7 +216,7 @@ export async function api(
     return {};
   }
   throw Error(
-    "Connect an Appwrite project and Gmail sender to use live sending.",
+    "Connect the MailFlow backend and Gmail sender to use live sending.",
   );
 }
 export function downloadCsv(name: string, rows: unknown[][]) {

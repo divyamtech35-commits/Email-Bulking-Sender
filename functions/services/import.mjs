@@ -1,10 +1,10 @@
 import { inspectArchive } from "./archive.mjs";
 import ExcelJS from "exceljs";
 import { parse } from "csv-parse/sync";
-import { check, hash } from "./store.mjs";
+import { check, hash } from "../models/workspace.mjs";
 import { emailOk } from "./content.mjs";
 export async function readSheet(s, id) {
-  let opt = { bucketId: "imports", fileId: id },
+  let opt = { fileId: id },
     f = await s.storage.getFile(opt);
   check(
     f.sizeOriginal <= 2 * 1024 ** 2,

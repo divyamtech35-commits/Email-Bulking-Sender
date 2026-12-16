@@ -1,5 +1,5 @@
 import yauzl from "yauzl";
-import { check } from "./store.mjs";
+import { check } from "../models/workspace.mjs";
 // Bound inflated bytes before handing any Office XML to ExcelJS.
 export async function inspectArchive(buffer) {
   const zip = await new Promise((resolve, reject) =>
