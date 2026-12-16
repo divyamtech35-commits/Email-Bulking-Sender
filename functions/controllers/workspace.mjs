@@ -11,6 +11,23 @@ import { draft, emailOk } from "../services/content.mjs";
 import { start } from "../services/queue.mjs";
 import { connect, disconnect, isSmtpSender } from "../services/gmail.mjs";
 import { readSheet, validateRows } from "../services/import.mjs";
+
+async function updateRecipientReferences(s, previousId, nextId, tx) {
+  const [drafts, templates] = await Promise.all([
+    s.list("campaigns", [Query.equal("status", "Draft")], tx),
+    s.list("templates", [], tx),
+  ]);
+  for (const [table, records] of [["campaigns", drafts], ["templates", templates]]) {
+    for (const record of records) {
+      if (!record.recipientIds.includes(previousId)) continue;
+      const recipientIds = nextId
+        ? [...new Set(record.recipientIds.map(id => id === previousId ? nextId : id))]
+        : record.recipientIds.filter(id => id !== previousId);
+      await s.update(table, record.id, { ...record, recipientIds }, tx);
+    }
+  }
+}
+
 export async function manage(s, op, p, admin) {
   if (op === "records") {
     check(
@@ -82,8 +99,17 @@ export async function manage(s, op, p, admin) {
     return {};
   }
   if (op === "sheet") return readSheet(s, p.fileId);
-  if (op === "add-recipient") {
-    check(p.basis === true, "Confirm a basis for contacting this recipient.");
+  if (op === "delete-recipient") {
+    check(typeof p.id === "string" && p.id, "Recipient not found.");
+    await s.atomic(async (tx) => {
+      if (!(await s.get("recipients", p.id, tx))) return;
+      await updateRecipientReferences(s, p.id, null, tx);
+      await s.del("recipients", p.id, tx);
+    });
+    return {};
+  }
+  if (op === "add-recipient" || op === "edit-recipient") {
+    const editing = op === "edit-recipient";
     const email = typeof p.email === "string" ? p.email.trim().toLowerCase() : "";
     const name = typeof p.name === "string" ? p.name.trim() : "";
     const phone = typeof p.phone === "string" ? p.phone.trim() : "";
@@ -91,9 +117,27 @@ export async function manage(s, op, p, admin) {
     check(name.length <= 120 && phone.length <= 40, "Name or phone is too long.");
     const id = hash(email);
     try {
-      await s.create("recipients", id, {
-        id, email, name, phone, fields: {}, importedAt: now(), basisConfirmedBy: admin,
-      });
+      if (editing) {
+        check(typeof p.id === "string" && p.id, "Recipient not found.");
+        await s.atomic(async (tx) => {
+          const previous = await s.get("recipients", p.id, tx);
+          check(previous, "Recipient not found.");
+          const recipient = { ...previous, id, email, name, phone };
+          if (id === p.id) {
+            await s.update("recipients", id, recipient, tx);
+            return;
+          }
+          check(p.basis === true, "Confirm a basis for contacting this email address.");
+          await s.create("recipients", id, { ...recipient, basisConfirmedBy: admin }, tx);
+          await updateRecipientReferences(s, p.id, id, tx);
+          await s.del("recipients", p.id, tx);
+        });
+      } else {
+        check(p.basis === true, "Confirm a basis for contacting this recipient.");
+        await s.create("recipients", id, {
+          id, email, name, phone, fields: {}, importedAt: now(), basisConfirmedBy: admin,
+        });
+      }
     } catch (error) {
       if (error.code === 409) check(false, "This email address is already in Recipients.");
       throw error;

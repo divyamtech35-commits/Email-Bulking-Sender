@@ -162,16 +162,32 @@ export async function api(
   }
   if (op === "workspace") return structuredClone(local);
   if (op === "sheet") return localSheet(p.fileId);
-  if (op === "add-recipient") {
-    if (p.basis !== true) throw Error("Confirm a basis for contacting this recipient.");
+  if (op === "delete-recipient") {
+    local.recipients = local.recipients.filter((recipient) => recipient.id !== p.id);
+    for (const draft of [...local.campaigns.filter(c => c.status === "Draft"), ...local.templates])
+      draft.recipientIds = draft.recipientIds.filter(id => id !== p.id);
+    return {};
+  }
+  if (op === "add-recipient" || op === "edit-recipient") {
+    const previous = op === "edit-recipient"
+      ? local.recipients.find((recipient) => recipient.id === p.id)
+      : undefined;
+    if (op === "edit-recipient" && !previous) throw Error("Recipient not found.");
     const email = p.email.trim().toLowerCase();
     const name = p.name.trim();
     const phone = p.phone.trim();
     if (!isEmail(email)) throw Error("Enter a valid email address.");
     if (name.length > 120 || phone.length > 40) throw Error("Name or phone is too long.");
-    if (local.recipients.some((recipient) => recipient.email === email))
+    if (previous?.email !== email && p.basis !== true)
+      throw Error("Confirm a basis for contacting this recipient.");
+    if (local.recipients.some((recipient) => recipient.email === email && recipient.id !== previous?.id))
       throw Error("This email address is already in Recipients.");
-    local.recipients.push({ id: email, email, name, phone, fields: {} });
+    const recipient = { ...previous, id: email, email, name, phone, fields: previous?.fields || {} };
+    if (previous) {
+      local.recipients = local.recipients.map(item => item.id === previous.id ? recipient : item);
+      for (const draft of [...local.campaigns.filter(c => c.status === "Draft"), ...local.templates])
+        draft.recipientIds = [...new Set(draft.recipientIds.map(id => id === previous.id ? email : id))];
+    } else local.recipients.push(recipient);
     return { id: email };
   }
   if (op === "import") {

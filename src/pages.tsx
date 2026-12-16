@@ -16,7 +16,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useWorkspace } from "./context";
-import { type Page } from "./types";
+import { type Page, type Recipient } from "./types";
 import { Button, Empty, Badge, Modal, IconBox } from "./ui";
 import { ActivityChart, ReportSummary, Quota } from "./dashboard";
 import { downloadCsv, preview } from "./api";
@@ -28,7 +28,11 @@ export function Records({ page }: { page: Page }) {
     [detail, open] = useState(""),
     [action, confirm] = useState(""),
     [addingRecipient, setAddingRecipient] = useState(false),
+    [editingRecipient, setEditingRecipient] = useState<Recipient | null>(null),
+    [deletingRecipient, setDeletingRecipient] = useState<Recipient | null>(null),
+    [recipientEmail, setRecipientEmail] = useState(""),
     [recipientError, setRecipientError] = useState("");
+  const changedAddress = recipientEmail.trim().toLowerCase() !== editingRecipient?.email;
   let campaigns = page === "All Campaigns" || page === "Scheduled Emails",
     templates = page === "Email Templates",
     history = page === "Email History",
@@ -90,6 +94,7 @@ export function Records({ page }: { page: Page }) {
             </Button>
             <Button variant="primary" onClick={() => {
               setRecipientError("");
+              setRecipientEmail("");
               setAddingRecipient(true);
             }}>
               <Plus size={16} /> Add recipient
@@ -150,7 +155,7 @@ export function Records({ page }: { page: Page }) {
               <thead>
                 <tr>
                   {(recips
-                    ? ["Name", "Email", "Phone"]
+                    ? ["Name", "Email", "Phone", "Actions"]
                     : history
                       ? ["Recipient", "Status", "Attempts", "Detail"]
                       : ["Name", templates ? "Subject" : "Status", "Action"]
@@ -196,6 +201,19 @@ export function Records({ page }: { page: Page }) {
                         <td>{r.name || "—"}</td>
                         <td>{r.email}</td>
                         <td>{r.phone || "—"}</td>
+                        <td>
+                          <div className="row wrap">
+                            <Button variant="ghost" aria-label={`Edit ${r.email}`} onClick={() => {
+                              setRecipientError("");
+                              setRecipientEmail(r.email);
+                              setEditingRecipient(r);
+                            }}>Edit</Button>
+                            <Button variant="ghost" aria-label={`Delete ${r.email}`} onClick={() => {
+                              setRecipientError("");
+                              setDeletingRecipient(r);
+                            }}>Delete</Button>
+                          </div>
+                        </td>
                       </>
                     )}
                   </tr>
@@ -231,14 +249,18 @@ export function Records({ page }: { page: Page }) {
           />
         )}
       </section>
-      {recips && addingRecipient && (
-        <Modal title="Add recipient" close={() => setAddingRecipient(false)}>
+      {recips && (addingRecipient || editingRecipient) && (
+        <Modal title={editingRecipient ? "Edit recipient" : "Add recipient"} close={() => {
+          setAddingRecipient(false);
+          setEditingRecipient(null);
+        }}>
           <form className="form" onSubmit={async (event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
             setRecipientError("");
             try {
-              await run("add-recipient", {
+              await run(editingRecipient ? "edit-recipient" : "add-recipient", {
+                id: editingRecipient?.id,
                 email: fields.get("email"),
                 name: fields.get("name"),
                 phone: fields.get("phone"),
@@ -246,23 +268,43 @@ export function Records({ page }: { page: Page }) {
               });
               search("");
               setAddingRecipient(false);
-              notify("Recipient added.");
+              setEditingRecipient(null);
+              notify(editingRecipient ? "Recipient updated." : "Recipient added.");
             } catch (error) {
               setRecipientError((error as Error).message);
             }
           }}>
-            <label>Email address<input name="email" type="email" required autoFocus /></label>
-            <label>Name (optional)<input name="name" maxLength={120} /></label>
-            <label>Phone (optional)<input name="phone" type="tel" maxLength={40} /></label>
-            <label className="check">
+            <label>Email address<input name="email" type="email" required autoFocus value={recipientEmail} onChange={event => setRecipientEmail(event.target.value)} /></label>
+            <label>Name (optional)<input name="name" maxLength={120} defaultValue={editingRecipient?.name} /></label>
+            <label>Phone (optional)<input name="phone" type="tel" maxLength={40} defaultValue={editingRecipient?.phone} /></label>
+            {changedAddress && <label className="check">
               <input name="basis" type="checkbox" required />
               I confirm this recipient has an appropriate basis for receiving emails.
-            </label>
+            </label>}
             {recipientError && <p role="alert">{recipientError}</p>}
             <Button type="submit" disabled={busy} variant="primary">
-              {busy ? "Adding recipient..." : "Add recipient"}
+              {busy ? "Saving..." : editingRecipient ? "Save changes" : "Add recipient"}
             </Button>
           </form>
+        </Modal>
+      )}
+      {recips && deletingRecipient && (
+        <Modal title="Delete recipient?" close={() => setDeletingRecipient(null)}>
+          <p>Remove <strong>{deletingRecipient.email}</strong> from Recipients, drafts, and templates? Already queued emails still use the address saved when the campaign was queued.</p>
+          {recipientError && <p role="alert">{recipientError}</p>}
+          <div className="row">
+            <Button disabled={busy} onClick={() => setDeletingRecipient(null)}>Cancel</Button>
+            <Button variant="primary" disabled={busy} onClick={async () => {
+              setRecipientError("");
+              try {
+                await run("delete-recipient", { id: deletingRecipient.id });
+                setDeletingRecipient(null);
+                notify("Recipient deleted.");
+              } catch (error) {
+                setRecipientError((error as Error).message);
+              }
+            }}>{busy ? "Deleting..." : "Delete recipient"}</Button>
+          </div>
         </Modal>
       )}
       {c && !action && (

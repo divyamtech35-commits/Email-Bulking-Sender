@@ -79,6 +79,23 @@ test("adding one recipient validates consent and prevents duplicate addresses", 
   assert.equal(recipients.get(result.id).name, "New");
   await assert.rejects(manage(s, "add-recipient", { ...input, email: "new@example.com" }, "admin"), /already/i);
 });
+test("recipient edits and deletion update draft references and preserve queued snapshots", async () => {
+  const s = fixture();
+  await s.create("templates", "template", { recipientIds: ["r"] });
+  await s.create("jobs", "queued", { recipientId: "r", email: "client@example.com" });
+  const input = { id: "r", email: "new@example.com", name: "Updated", phone: "123" };
+  await assert.rejects(manage(s, "edit-recipient", input, "admin"), /basis/i);
+  const { id: newId } = await manage(s, "edit-recipient", { ...input, basis: true }, "admin");
+  assert.equal(await s.get("recipients", "r"), null);
+  assert.deepEqual((await s.get("recipients", newId)).fields, { company: "Business" });
+  assert.deepEqual((await s.get("campaigns", "c")).recipientIds, [newId]);
+  assert.deepEqual((await s.get("templates", "template")).recipientIds, [newId]);
+  await manage(s, "delete-recipient", { id: newId }, "admin");
+  assert.equal(await s.get("recipients", newId), null);
+  assert.deepEqual((await s.get("campaigns", "c")).recipientIds, []);
+  assert.deepEqual((await s.get("templates", "template")).recipientIds, []);
+  assert.equal((await s.get("jobs", "queued")).email, "client@example.com");
+});
 test("45-day retention removes completed jobs once and preserves campaign outcomes", async () => {
   const s = fixture();
   await start(s, "c");
