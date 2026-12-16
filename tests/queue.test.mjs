@@ -6,6 +6,7 @@ import { quotaId, dayKey, hash } from "../functions/models/workspace.mjs";
 import { validateRows } from "../functions/services/import.mjs";
 import { clean, fill, draft } from "../functions/services/content.mjs";
 import { createApp } from "../functions/server.mjs";
+import { manage } from "../functions/controllers/workspace.mjs";
 import { once } from "node:events";
 function fixture() {
   const map = new Map();
@@ -61,6 +62,23 @@ function fixture() {
   return s;
 }
 const id = hash("c|r");
+test("adding one recipient validates consent and prevents duplicate addresses", async () => {
+  const recipients = new Map();
+  const s = {
+    async create(table, id, recipient) {
+      assert.equal(table, "recipients");
+      if (recipients.has(id)) throw Object.assign(new Error("Duplicate"), { code: 409 });
+      recipients.set(id, recipient);
+    },
+  };
+  const input = { email: " New@Example.com ", name: " New ", phone: "", basis: true };
+  await assert.rejects(manage(s, "add-recipient", { ...input, basis: false }, "admin"), /basis/i);
+  await assert.rejects(manage(s, "add-recipient", { ...input, email: "invalid" }, "admin"), /valid email/i);
+  const result = await manage(s, "add-recipient", input, "admin");
+  assert.equal(result.id, hash("new@example.com"));
+  assert.equal(recipients.get(result.id).name, "New");
+  await assert.rejects(manage(s, "add-recipient", { ...input, email: "new@example.com" }, "admin"), /already/i);
+});
 test("45-day retention removes completed jobs once and preserves campaign outcomes", async () => {
   const s = fixture();
   await start(s, "c");

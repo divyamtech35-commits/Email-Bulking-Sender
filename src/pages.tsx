@@ -26,7 +26,9 @@ export function Records({ page }: { page: Page }) {
     [status, filter] = useState("All statuses"),
     [archive, archives] = useState(false),
     [detail, open] = useState(""),
-    [action, confirm] = useState("");
+    [action, confirm] = useState(""),
+    [addingRecipient, setAddingRecipient] = useState(false),
+    [recipientError, setRecipientError] = useState("");
   let campaigns = page === "All Campaigns" || page === "Scheduled Emails",
     templates = page === "Email Templates",
     history = page === "Email History",
@@ -81,17 +83,24 @@ export function Records({ page }: { page: Page }) {
           <h1>{page}</h1>
           <p>{desc}</p>
         </div>
-        {!history && (
+        {recips ? (
+          <div className="row wrap">
+            <Button onClick={() => go("Import Excel")}>
+              <FileUp size={16} /> Import recipients
+            </Button>
+            <Button variant="primary" onClick={() => {
+              setRecipientError("");
+              setAddingRecipient(true);
+            }}>
+              <Plus size={16} /> Add recipient
+            </Button>
+          </div>
+        ) : !history && (
           <Button
             variant="primary"
-            onClick={() => recips ? go("Import Excel") : compose()}
+            onClick={() => compose()}
           >
-            {recips ? <FileUp size={16} /> : <Plus size={16} />}{" "}
-            {recips
-              ? "Import recipients"
-              : templates
-                ? "Compose template"
-                : "Create campaign"}
+            <Plus size={16} /> {templates ? "Compose template" : "Create campaign"}
           </Button>
         )}
       </div>
@@ -216,12 +225,46 @@ export function Records({ page }: { page: Page }) {
               q
                 ? "Try another search."
                 : recips
-                  ? "Import an Excel or CSV file to add recipients."
+                  ? "Add a recipient or import an Excel or CSV file."
                   : undefined
             }
           />
         )}
       </section>
+      {recips && addingRecipient && (
+        <Modal title="Add recipient" close={() => setAddingRecipient(false)}>
+          <form className="form" onSubmit={async (event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            setRecipientError("");
+            try {
+              await run("add-recipient", {
+                email: fields.get("email"),
+                name: fields.get("name"),
+                phone: fields.get("phone"),
+                basis: fields.has("basis"),
+              });
+              search("");
+              setAddingRecipient(false);
+              notify("Recipient added.");
+            } catch (error) {
+              setRecipientError((error as Error).message);
+            }
+          }}>
+            <label>Email address<input name="email" type="email" required autoFocus /></label>
+            <label>Name (optional)<input name="name" maxLength={120} /></label>
+            <label>Phone (optional)<input name="phone" type="tel" maxLength={40} /></label>
+            <label className="check">
+              <input name="basis" type="checkbox" required />
+              I confirm this recipient has an appropriate basis for receiving emails.
+            </label>
+            {recipientError && <p role="alert">{recipientError}</p>}
+            <Button type="submit" disabled={busy} variant="primary">
+              {busy ? "Adding recipient..." : "Add recipient"}
+            </Button>
+          </form>
+        </Modal>
+      )}
       {c && !action && (
         <Modal title={c.name} close={() => open("")}>
           <Badge>{c.status}</Badge>

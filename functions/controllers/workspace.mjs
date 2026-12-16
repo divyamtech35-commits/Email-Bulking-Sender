@@ -82,6 +82,24 @@ export async function manage(s, op, p, admin) {
     return {};
   }
   if (op === "sheet") return readSheet(s, p.fileId);
+  if (op === "add-recipient") {
+    check(p.basis === true, "Confirm a basis for contacting this recipient.");
+    const email = typeof p.email === "string" ? p.email.trim().toLowerCase() : "";
+    const name = typeof p.name === "string" ? p.name.trim() : "";
+    const phone = typeof p.phone === "string" ? p.phone.trim() : "";
+    check(emailOk(email), "Enter a valid email address.");
+    check(name.length <= 120 && phone.length <= 40, "Name or phone is too long.");
+    const id = hash(email);
+    try {
+      await s.create("recipients", id, {
+        id, email, name, phone, fields: {}, importedAt: now(), basisConfirmedBy: admin,
+      });
+    } catch (error) {
+      if (error.code === 409) check(false, "This email address is already in Recipients.");
+      throw error;
+    }
+    return { id };
+  }
   if (op === "import") {
     check(p.basis === true, "Confirm a basis for contacting these recipients.");
     let sheet = await readSheet(s, p.fileId),

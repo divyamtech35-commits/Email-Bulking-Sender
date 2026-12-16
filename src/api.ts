@@ -162,6 +162,18 @@ export async function api(
   }
   if (op === "workspace") return structuredClone(local);
   if (op === "sheet") return localSheet(p.fileId);
+  if (op === "add-recipient") {
+    if (p.basis !== true) throw Error("Confirm a basis for contacting this recipient.");
+    const email = p.email.trim().toLowerCase();
+    const name = p.name.trim();
+    const phone = p.phone.trim();
+    if (!isEmail(email)) throw Error("Enter a valid email address.");
+    if (name.length > 120 || phone.length > 40) throw Error("Name or phone is too long.");
+    if (local.recipients.some((recipient) => recipient.email === email))
+      throw Error("This email address is already in Recipients.");
+    local.recipients.push({ id: email, email, name, phone, fields: {} });
+    return { id: email };
+  }
   if (op === "import") {
     if (!p.basis) throw Error("Confirm recipient consent.");
     let { valid } = inspect(await localSheet(p.fileId), p.mapping, local);
