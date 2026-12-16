@@ -131,23 +131,16 @@ test("pre-dispatch recovery retries, post-dispatch recovery stays unknown", asyn
     );
   }
 });
-test("suppression and pause are checked after preparation", async () => {
-  for (let condition of ["suppressed", "paused"]) {
-    let s = fixture();
-    await start(s, "c");
-    await processJob(s, id, async () => {
-      if (condition === "paused") {
-        let c = await s.get("campaigns", "c");
-        await s.update("campaigns", "c", { ...c, status: "Paused" });
-      } else await s.create("suppression", hash("client@example.com"), {});
-      return () => assert.fail("Unexpected submission");
-    });
-    assert.equal(
-      (await s.get("jobs", id)).status,
-      condition === "paused" ? "Pending" : "Skipped",
-    );
-    assert.equal((await s.list("quota")).length, 0);
-  }
+test("a pause after preparation prevents dispatch", async () => {
+  const s = fixture();
+  await start(s, "c");
+  await processJob(s, id, async () => {
+    const campaign = await s.get("campaigns", "c");
+    await s.update("campaigns", "c", { ...campaign, status: "Paused" });
+    return () => assert.fail("Unexpected submission");
+  });
+  assert.equal((await s.get("jobs", id)).status, "Pending");
+  assert.equal((await s.list("quota")).length, 0);
 });
 test("exhausted quota leaves job pending", async () => {
   let s = fixture();
@@ -181,7 +174,7 @@ test("snapshot survives recipient changes and duplicate starts are rejected", as
   assert.equal((await s.get("jobs", id)).recipient.name, "Client");
   await assert.rejects(start(s, "c"), /draft/i);
 });
-test("import excludes duplicates, invalid and suppressed addresses", () => {
+test("import excludes duplicate and invalid addresses", () => {
   let r = validateRows(
     {
       headers: ["Name", "Email", "Company"],
@@ -189,17 +182,14 @@ test("import excludes duplicates, invalid and suppressed addresses", () => {
         ["A", "A@example.com", "Acme"],
         ["A", "a@example.com"],
         ["B", "bad"],
-        ["C", "blocked@example.com"],
       ],
     },
     { email: 1, name: 0, phone: -1 },
     [],
-    ["blocked@example.com"],
   );
   assert.equal(r.valid.length, 1);
   assert.equal(r.duplicates, 1);
   assert.equal(r.invalid.length, 1);
-  assert.equal(r.suppressed, 1);
   assert.equal(r.valid[0].fields.company, "Acme");
 });
 test("sanitization and placeholder escaping", () => {

@@ -14,7 +14,7 @@ import { readSheet, validateRows } from "../services/import.mjs";
 export async function manage(s, op, p, admin) {
   if (op === "records") {
     check(
-      ["campaigns", "templates", "recipients", "jobs", "suppression"].includes(
+      ["campaigns", "templates", "recipients", "jobs"].includes(
         p.table,
       ),
       "Invalid record type.",
@@ -89,7 +89,6 @@ export async function manage(s, op, p, admin) {
         sheet,
         p.mapping,
         (await s.list("recipients")).map((r) => r.email),
-        (await s.list("suppression")).map((r) => r.email),
       );
     let count = 0;
     for (let i = 0; i < r.valid.length; i += 90) {
@@ -112,19 +111,6 @@ export async function manage(s, op, p, admin) {
       }
     }
     return { count };
-  }
-  if (op === "suppress") {
-    let email = String(p.email).trim().toLowerCase();
-    check(emailOk(email), "Enter a valid email address.");
-    await s.create("suppression", hash(email), {
-      email,
-      reason: String(p.reason || "").slice(0, 240),
-    });
-    return {};
-  }
-  if (op === "unsuppress") {
-    await s.del("suppression", p.id);
-    return {};
   }
   if (
     op === "save" ||

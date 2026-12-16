@@ -203,7 +203,6 @@ export async function processJob(s, id, prepareMessage = prepare) {
     };
     if (campaign.status === "Cancelled") return stop("Cancelled");
     if (!live.includes(campaign.status)) return stop("Pending");
-    if (await s.get("suppression", hash(j.email), tx)) return stop("Skipped");
     let currentSender = await s.get("private", "sender", tx);
     if (!isSmtpSender(currentSender) || currentSender.token !== sender.token)
       return stop("Pending");

@@ -151,7 +151,6 @@ export function Importer() {
                 ["Valid addresses", sheet.rows.length - report.invalid.length],
                 ["Invalid addresses", report.invalid.length],
                 ["Duplicates", report.duplicates],
-                ["Suppressed", report.suppressed],
                 ["Importable", report.valid.length],
               ].map(([l, n]) => (
                 <div key={l}>

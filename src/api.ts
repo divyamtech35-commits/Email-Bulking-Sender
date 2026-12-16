@@ -105,17 +105,11 @@ export function inspect(sheet: Sheet, m: Mapping, w: Workspace) {
   let invalid: { row: number; email: string; reason: string }[] = [],
     valid: Workspace["recipients"] = [],
     duplicates = 0,
-    suppressed = 0,
-    seen = new Set(w.recipients.map((r) => r.email)),
-    blocked = new Set(w.suppression.map((r) => r.email));
+    seen = new Set(w.recipients.map((r) => r.email));
   sheet.rows.forEach((r, i) => {
     let email = (r[m.email] || "").trim().toLowerCase();
     if (!isEmail(email)) {
       invalid.push({ row: i + 2, email, reason: "Invalid email address" });
-      return;
-    }
-    if (blocked.has(email)) {
-      suppressed++;
       return;
     }
     if (seen.has(email)) {
@@ -133,7 +127,7 @@ export function inspect(sheet: Sheet, m: Mapping, w: Workspace) {
       ),
     });
   });
-  return { invalid, valid, duplicates, suppressed };
+  return { invalid, valid, duplicates };
 }
 // Commands use different payloads according to the manager operation.
 const remote = (op: string, p: Record<string, unknown> = {}) =>
@@ -157,9 +151,7 @@ export async function api(
     let [meta, records] = await Promise.all([
       remote("workspace"),
       Promise.all(
-        ["campaigns", "templates", "recipients", "jobs", "suppression"].map(
-          loadTable,
-        ),
+        ["campaigns", "templates", "recipients", "jobs"].map(loadTable),
       ),
     ]);
     let data = { ...meta, ...Object.fromEntries(records) };
@@ -193,17 +185,6 @@ export async function api(
     const k = template ? "templates" : "campaigns";
     local[k] = [v, ...local[k].filter((c) => c.id !== id)];
     return { id };
-  }
-  if (op === "suppress") {
-    let email = p.email.trim().toLowerCase();
-    if (local.suppression.some((r) => r.email === email))
-      throw Error("Address already suppressed.");
-    local.suppression.push({ id: email, email, reason: p.reason });
-    return {};
-  }
-  if (op === "unsuppress") {
-    local.suppression = local.suppression.filter((r) => r.id !== p.id);
-    return {};
   }
   if (op === "archive") {
     let c = local.campaigns.find((c) => c.id === p.id);

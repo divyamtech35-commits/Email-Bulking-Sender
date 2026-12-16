@@ -10,7 +10,6 @@ import {
   CalendarClock,
   History,
   ChartNoAxesCombined,
-  ShieldMinus,
   Settings as Gear,
   LogOut,
   PanelLeftClose,
@@ -59,7 +58,6 @@ const icons = [
   CalendarClock,
   History,
   ChartNoAxesCombined,
-  ShieldMinus,
   Gear,
 ];
 const slug = (s: string) => s.toLowerCase().replaceAll(" ", "-");
@@ -330,9 +328,9 @@ function App() {
             <small>WORKSPACE</small>
             {[0, 1, 2, 3, 4, 5].map(nav)}
             <small>MONITORING</small>
-            {[6, 7, 8, 9].map(nav)}
+            {[6, 7, 8].map(nav)}
             <small>PREFERENCES</small>
-            {nav(10)}
+            {nav(9)}
             <button
               className="nav"
               title="Log out"

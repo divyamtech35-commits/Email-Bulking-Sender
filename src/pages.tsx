@@ -8,7 +8,6 @@ import {
   Users,
   Mail,
   FileText,
-  ShieldMinus,
   CalendarClock,
   History,
   Settings2,
@@ -27,13 +26,10 @@ export function Records({ page }: { page: Page }) {
     [status, filter] = useState("All statuses"),
     [archive, archives] = useState(false),
     [detail, open] = useState(""),
-    [action, confirm] = useState(""),
-    [email, address] = useState(""),
-    [reason, why] = useState("");
+    [action, confirm] = useState("");
   let campaigns = page === "All Campaigns" || page === "Scheduled Emails",
     templates = page === "Email Templates",
     history = page === "Email History",
-    sup = page === "Suppression List",
     recips = page === "Recipients";
   let list = campaigns
     ? w.campaigns.filter(
@@ -45,9 +41,7 @@ export function Records({ page }: { page: Page }) {
       ? w.templates
       : history
         ? w.jobs
-        : sup
-          ? w.suppression
-          : w.recipients;
+        : w.recipients;
   let items = list.filter(
     (r) =>
       JSON.stringify(r).toLowerCase().includes(q.toLowerCase()) &&
@@ -62,28 +56,20 @@ export function Records({ page }: { page: Page }) {
         ? FileText
         : history
           ? History
-          : sup
-            ? ShieldMinus
-            : Users;
+          : Users;
   let desc = campaigns
     ? "Review campaign progress and manage your sends."
     : templates
       ? "Reusable messages for your campaigns."
       : history
         ? "Completed records are kept for 45 days. Unresolved deliveries stay visible."
-        : sup
-          ? "Manage addresses excluded from sending."
-          : "Manage the audience for your campaigns.";
+        : "Manage the audience for your campaigns.";
   async function doAction() {
     try {
-      await run(action, { id: detail, email, reason });
-      notify(
-        action === "suppress" ? "Address suppressed." : "Workspace updated.",
-      );
+      await run(action, { id: detail });
+      notify("Workspace updated.");
       confirm("");
       open("");
-      address("");
-      why("");
     } catch (e) {
       notify((e as Error).message);
     }
@@ -98,22 +84,14 @@ export function Records({ page }: { page: Page }) {
         {!history && (
           <Button
             variant="primary"
-            onClick={() =>
-              sup
-                ? confirm("suppress")
-                : recips
-                  ? go("Import Excel")
-                  : compose()
-            }
+            onClick={() => recips ? go("Import Excel") : compose()}
           >
             {recips ? <FileUp size={16} /> : <Plus size={16} />}{" "}
             {recips
               ? "Import recipients"
-              : sup
-                ? "Suppress address"
-                : templates
-                  ? "Compose template"
-                  : "Create campaign"}
+              : templates
+                ? "Compose template"
+                : "Create campaign"}
           </Button>
         )}
       </div>
@@ -164,11 +142,9 @@ export function Records({ page }: { page: Page }) {
                 <tr>
                   {(recips
                     ? ["Name", "Email", "Phone"]
-                    : sup
-                      ? ["Email", "Reason", "Action"]
-                      : history
-                        ? ["Recipient", "Status", "Attempts", "Detail"]
-                        : ["Name", templates ? "Subject" : "Status", "Action"]
+                    : history
+                      ? ["Recipient", "Status", "Attempts", "Detail"]
+                      : ["Name", templates ? "Subject" : "Status", "Action"]
                   ).map((h) => (
                     <th key={h}>{h}</th>
                   ))}
@@ -206,22 +182,6 @@ export function Records({ page }: { page: Page }) {
                         <td>{r.attemptCount}</td>
                         <td>{r.errorMessage || "—"}</td>
                       </>
-                    ) : "reason" in r ? (
-                      <>
-                        <td>{r.email}</td>
-                        <td>{r.reason || "—"}</td>
-                        <td>
-                          <button
-                            className="textbtn"
-                            onClick={() => {
-                              open(r.id);
-                              confirm("unsuppress");
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </td>
-                      </>
                     ) : (
                       <>
                         <td>{r.name || "—"}</td>
@@ -249,9 +209,7 @@ export function Records({ page }: { page: Page }) {
                       ? "templates"
                       : history
                         ? "email history"
-                        : sup
-                          ? "suppressed addresses"
-                          : "recipients") +
+                        : "recipients") +
                   " yet"
             }
             description={
@@ -318,9 +276,7 @@ export function Records({ page }: { page: Page }) {
       {action && (
         <Modal
           title={
-            action[0].toUpperCase() +
-            action.slice(1) +
-            (sup ? " address" : " campaign")
+            action[0].toUpperCase() + action.slice(1) + " campaign"
           }
           close={() => confirm("")}
         >
@@ -331,28 +287,7 @@ export function Records({ page }: { page: Page }) {
               doAction();
             }}
           >
-            {action === "suppress" ? (
-              <>
-                <label>
-                  Email address
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => address(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Reason
-                  <input value={reason} onChange={(e) => why(e.target.value)} />
-                </label>
-              </>
-            ) : (
-              <p>
-                Confirm this change for{" "}
-                {c?.name || w.suppression.find((s) => s.id === detail)?.email}.
-              </p>
-            )}
+            <p>Confirm this change for {c?.name}.</p>
             <Button disabled={busy} variant="primary">
               Confirm
             </Button>

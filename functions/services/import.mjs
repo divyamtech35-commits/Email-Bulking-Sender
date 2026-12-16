@@ -48,14 +48,12 @@ export async function readSheet(s, id) {
   );
   return { headers: rows.shift(), rows };
 }
-export function validateRows(sheet, mapping, existing, suppressed) {
+export function validateRows(sheet, mapping, existing) {
   const { headers, rows } = sheet;
   let seen = new Set(existing),
-    blocked = new Set(suppressed),
     bad = [],
     valid = [],
-    duplicates = 0,
-    skipped = 0;
+    duplicates = 0;
   check(
     Number.isInteger(mapping.email) &&
       mapping.email >= 0 &&
@@ -66,10 +64,6 @@ export function validateRows(sheet, mapping, existing, suppressed) {
     let email = (r[mapping.email] || "").trim().toLowerCase();
     if (!emailOk(email)) {
       bad.push({ row: i + 2, email, reason: "Invalid email address" });
-      return;
-    }
-    if (blocked.has(email)) {
-      skipped++;
       return;
     }
     if (seen.has(email)) {
@@ -99,7 +93,6 @@ export function validateRows(sheet, mapping, existing, suppressed) {
     invalid: bad,
     valid,
     duplicates,
-    suppressed: skipped,
     validEmails: rows.length - bad.length,
   };
 }

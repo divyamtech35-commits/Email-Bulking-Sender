@@ -43,7 +43,6 @@ export interface Workspace {
   campaigns: Campaign[];
   templates: Campaign[];
   jobs: Job[];
-  suppression: { id: string; email: string; reason: string }[];
   sender: string;
   limit: number;
   timezone: string;
@@ -64,7 +63,6 @@ export const blank: Workspace = {
   campaigns: [],
   templates: [],
   jobs: [],
-  suppression: [],
   sender: "",
   limit: 60,
   timezone: "Asia/Kolkata",
@@ -81,7 +79,6 @@ export const pages = [
   "Scheduled Emails",
   "Email History",
   "Reports and Analytics",
-  "Suppression List",
   "Settings",
 ] as const;
 export type Page = (typeof pages)[number];
