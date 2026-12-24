@@ -17,7 +17,6 @@ import {
   Eye,
   Send,
   Save,
-  CalendarClock,
   FileText,
 } from "lucide-react";
 import { blankDraft } from "./types";
@@ -29,7 +28,6 @@ export function Composer({ initial }: { initial?: Edit }) {
     [d, set] = useState<Edit>(initial || structuredClone(blankDraft)),
     [dlg, dialog] = useState(""),
     [test, testTo] = useState(""),
-    [time, when] = useState(""),
     [small, mobile] = useState(false),
     [ri, idx] = useState(0),
     [progress, up] = useState<number | null>(null),
@@ -94,7 +92,7 @@ export function Composer({ initial }: { initial?: Edit }) {
         id: stableId.current,
         html: DOMPurify.sanitize(d.html),
       };
-      if (op === "start" || op === "schedule") {
+      if (op === "start") {
         if (
           !w.sender ||
           !selected.length ||
@@ -104,14 +102,9 @@ export function Composer({ initial }: { initial?: Edit }) {
           throw Error(
             "Connect Gmail and add recipients, a subject, and a message.",
           );
-        if (op === "schedule" && !(Date.parse(time) > Date.now()))
-          throw Error("Choose a future date and time.");
         let { id } = await run("save", payload);
         field("id", id);
-        await run("start", {
-          id,
-          scheduled: op === "schedule" ? new Date(time).toISOString() : null,
-        });
+        await run("start", { id });
         go("All Campaigns");
       } else {
         let result = await run(op, { ...payload, testEmail: test });
@@ -364,10 +357,6 @@ export function Composer({ initial }: { initial?: Edit }) {
           Save draft
         </Button>
         <Button onClick={() => dialog("Test email")}>Send test</Button>
-        <Button onClick={() => dialog("Schedule campaign")}>
-          <CalendarClock size={15} />
-          Schedule
-        </Button>
         <Button variant="primary" onClick={() => dialog("Start campaign")}>
           <Send size={15} />
           Start campaign
@@ -491,9 +480,7 @@ export function Composer({ initial }: { initial?: Edit }) {
                 save(
                   dlg === "Test email"
                     ? "test"
-                    : dlg === "Schedule campaign"
-                      ? "schedule"
-                      : "start",
+                    : "start",
                 );
               }}
             >
@@ -513,24 +500,11 @@ export function Composer({ initial }: { initial?: Edit }) {
                   using the current content and attachments.
                 </p>
               )}
-              {dlg === "Schedule campaign" && (
-                <label>
-                  Send after (your local time)
-                  <input
-                    type="datetime-local"
-                    required
-                    value={time}
-                    onChange={(e) => when(e.target.value)}
-                  />
-                </label>
-              )}
               <Button variant="primary" disabled={lock || busy}>
                 Confirm{" "}
                 {dlg === "Test email"
                   ? "test"
-                  : dlg === "Schedule campaign"
-                    ? "schedule"
-                    : "start"}
+                  : "start"}
               </Button>
             </form>
           )}

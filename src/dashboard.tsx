@@ -17,7 +17,6 @@ import {
   Users,
   Send,
   Layers,
-  CalendarClock,
   Plus,
   FileUp,
   ArrowUpRight,
@@ -200,11 +199,11 @@ export function Dashboard({ w, go }: { w: Workspace; go: (p: Page) => void }) {
       caption: "Submitted to Gmail",
     },
     {
-      label: "Scheduled campaigns",
-      n: w.campaigns.filter((c) => c.status === "Scheduled").length,
-      icon: CalendarClock,
+      label: "Active campaigns",
+      n: w.campaigns.filter((c) => ["Queued", "Sending"].includes(c.status)).length,
+      icon: Send,
       tone: "amber",
-      caption: "Waiting to send",
+      caption: "Currently processing",
     },
     {
       label: "Total campaigns",

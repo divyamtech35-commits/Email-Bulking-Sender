@@ -80,7 +80,6 @@ export const pages = [
   "Recipients",
   "Import Excel",
   "Email Templates",
-  "Scheduled Emails",
   "Email History",
   "Reports and Analytics",
   "Settings",

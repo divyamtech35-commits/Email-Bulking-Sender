@@ -15,8 +15,8 @@ export const terminal = [
   "Cancelled",
   "Unknown Delivery State",
 ];
-export async function start(s, id, time) {
-  const scheduled = time ? new Date(time).toISOString() : now();
+export async function start(s, id) {
+  const scheduled = now();
   await s.atomic(async (tx) => {
     let c = await s.get("campaigns", id, tx),
       sender = await s.get("private", "sender", tx);
@@ -66,7 +66,7 @@ export async function start(s, id, time) {
         ...c,
         sender: sender.email,
         scheduled,
-        status: time ? "Scheduled" : "Queued",
+        status: "Queued",
       },
       tx,
     );

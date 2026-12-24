@@ -263,7 +263,8 @@ export async function manage(s, op, p, admin) {
     return { id };
   }
   if (op === "start") {
-    await start(s, p.id, p.scheduled);
+    check(!p.scheduled, "Campaign scheduling is no longer available.");
+    await start(s, p.id);
     return {};
   }
   if (op === "delete-campaign") {

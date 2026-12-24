@@ -8,7 +8,6 @@ import {
   Users,
   Mail,
   FileText,
-  CalendarClock,
   History,
   Settings2,
   Link,
@@ -33,15 +32,14 @@ export function Records({ page }: { page: Page }) {
     [recipientEmail, setRecipientEmail] = useState(""),
     [recipientError, setRecipientError] = useState("");
   const changedAddress = recipientEmail.trim().toLowerCase() !== editingRecipient?.email;
-  let campaigns = page === "All Campaigns" || page === "Scheduled Emails",
+  let campaigns = page === "All Campaigns",
     templates = page === "Email Templates",
     history = page === "Email History",
     recips = page === "Recipients";
   let list = campaigns
     ? w.campaigns.filter(
         (c) =>
-          !!c.archived === archive &&
-          (page !== "Scheduled Emails" || c.status === "Scheduled"),
+          !!c.archived === archive,
       )
     : templates
       ? w.templates
@@ -55,9 +53,7 @@ export function Records({ page }: { page: Page }) {
   );
   let c = w.campaigns.find((c) => c.id === detail),
     ico = campaigns
-      ? page === "Scheduled Emails"
-        ? CalendarClock
-        : Layers
+      ? Layers
       : templates
         ? FileText
         : history
@@ -235,9 +231,7 @@ export function Records({ page }: { page: Page }) {
                 ? "No matching records"
                 : "No " +
                   (campaigns
-                    ? page === "Scheduled Emails"
-                      ? "scheduled campaigns"
-                      : "campaigns"
+                    ? "campaigns"
                     : templates
                       ? "templates"
                       : history

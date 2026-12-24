@@ -7,7 +7,6 @@ import {
   Users,
   FileSpreadsheet,
   PanelsTopLeft,
-  CalendarClock,
   History,
   ChartNoAxesCombined,
   Settings as Gear,
@@ -55,7 +54,6 @@ const icons = [
   Users,
   FileSpreadsheet,
   PanelsTopLeft,
-  CalendarClock,
   History,
   ChartNoAxesCombined,
   Gear,
@@ -328,9 +326,9 @@ function App() {
             <small>WORKSPACE</small>
             {[0, 1, 2, 3, 4, 5].map(nav)}
             <small>MONITORING</small>
-            {[6, 7, 8].map(nav)}
+            {[6, 7].map(nav)}
             <small>PREFERENCES</small>
-            {nav(9)}
+            {nav(8)}
             <button
               className="nav"
               title="Log out"
