@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { type Workspace, type Page, type Draft } from "./types";
+import { type Workspace, type Page, type Draft } from "../models/types";
 export type Edit = Draft & { id?: string };
 export interface Ctx {
   w: Workspace;

@@ -19,10 +19,10 @@ import {
   Save,
   FileText,
 } from "lucide-react";
-import { blankDraft } from "./types";
-import { useWorkspace, type Edit } from "./context";
+import { blankDraft } from "../models/types";
+import { useWorkspace, type Edit } from "../controllers/context";
 import { Button, Modal } from "./ui";
-import { upload, viewFile } from "./api";
+import { upload, viewFile } from "../services/api";
 export function Composer({ initial }: { initial?: Edit }) {
   let { w, run, notify, go, busy } = useWorkspace(),
     [d, set] = useState<Edit>(initial || structuredClone(blankDraft)),

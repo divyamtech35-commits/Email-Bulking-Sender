@@ -1,6 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { connectDatabase } from "./db/connection.mjs";
-import { store } from "./models/workspace.mjs";
+import { connectAppwrite } from "./models/appwrite-workspace.mjs";
 import { runWorker } from "./workers/email.mjs";
 import { createApp } from "./routes/http.mjs";
 export { createApp };
@@ -13,21 +12,12 @@ if (
   const origin = new URL(
     process.env.PUBLIC_ORIGIN || "http://localhost:" + port,
   ).origin;
-  const pool = connectDatabase();
-  try {
-    await pool.execute("SELECT id FROM transaction_lock WHERE id=1");
-  } catch (error) {
-    await pool.end();
-    if (error.code === "PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED")
-      throw new Error(
-        "MySQL requires TLS or a trusted RSA key. Set MYSQL_TLS or MYSQL_SERVER_PUBLIC_KEY_FILE in .env.server.",
-      );
-    throw error;
-  }
   let running = false,
     timer,
     closing = false;
-  const s = store(pool, wake);
+  const externalWorker = process.env.EXTERNAL_WORKER === "true";
+  const s = connectAppwrite(wake);
+  await s.initialize();
   async function tick() {
     if (running || closing) return;
     running = true;
@@ -40,10 +30,11 @@ if (
     }
   }
   function wake() {
+    if (externalWorker) return;
     clearTimeout(timer);
     timer = setTimeout(tick, 0);
   }
-  const recovery = setInterval(tick, 15000);
+  const recovery = externalWorker ? null : setInterval(tick, 60000);
   const server = createApp(s, origin);
   server.listen(port, process.env.HOST || "127.0.0.1", () => {
     console.log("MailFlow listening on port " + port);
@@ -54,9 +45,6 @@ if (
       closing = true;
       clearInterval(recovery);
       clearTimeout(timer);
-      server.close(async () => {
-        while (running) await new Promise((resolve) => setTimeout(resolve, 50));
-        await pool.end();
-      });
+      server.close();
     });
 }

@@ -38,12 +38,23 @@ export async function runWorker(s, error = console.error) {
     );
   }
   if (Date.now() >= nextHistoryCleanup) {
-    nextHistoryCleanup = Date.now() + 60 * 60 * 1000;
     try {
-      // Drain a backlog in small batches on successive worker passes.
-      if ((await pruneEmailHistory(s)) === historyBatchSize) nextHistoryCleanup = 0;
+      const state = await s.get("private", "history_cleanup");
+      if (state?.next > Date.now()) {
+        nextHistoryCleanup = state.next;
+      } else {
+        const removed = await pruneEmailHistory(s);
+        nextHistoryCleanup = removed === historyBatchSize ? 0 : Date.now() + 60 * 60 * 1000;
+        if (nextHistoryCleanup) {
+          await s.atomic(async tx => {
+            const previous = await s.get("private", "history_cleanup", tx);
+            await s[previous ? "update" : "create"]("private", "history_cleanup",
+              { next: nextHistoryCleanup }, tx);
+          });
+        }
+      }
     } catch (failure) {
-      error("Email history cleanup failed: " + (failure.code || failure.name));
+      console.error("Email history cleanup failed: " + (failure.code || failure.name));
     }
   }
   return { processed: count };

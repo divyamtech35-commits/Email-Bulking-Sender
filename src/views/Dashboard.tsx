@@ -32,7 +32,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Button, IconBox, Empty, Badge, day } from "./ui";
-import { type Workspace, type Page } from "./types";
+import { type Workspace, type Page } from "../models/types";
 export function ActivityChart({ w }: { w: Workspace }) {
   let [period, set] = useState("Weekly"),
     n = period === "Weekly" ? 7 : 30;

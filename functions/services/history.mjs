@@ -1,6 +1,6 @@
 const retentionMs = 45 * 24 * 60 * 60 * 1000;
 const retainedStatuses = ["Sent", "Failed", "Skipped", "Cancelled"];
-export const historyBatchSize = 100;
+export const historyBatchSize = 40;
 
 export async function pruneEmailHistory(s, date = new Date()) {
   const cutoff = new Date(date.getTime() - retentionMs).toISOString();

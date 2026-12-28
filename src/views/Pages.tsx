@@ -14,11 +14,11 @@ import {
   Unlink,
   ChevronRight,
 } from "lucide-react";
-import { useWorkspace } from "./context";
-import { inactiveCampaignStatuses, type Page, type Recipient } from "./types";
+import { useWorkspace } from "../controllers/context";
+import { inactiveCampaignStatuses, type Page, type Recipient } from "../models/types";
 import { Button, Empty, Badge, Modal, IconBox } from "./ui";
-import { ActivityChart, ReportSummary, Quota } from "./dashboard";
-import { downloadCsv, preview } from "./api";
+import { ActivityChart, ReportSummary, Quota } from "./Dashboard";
+import { downloadCsv, preview } from "../services/api";
 export function Records({ page }: { page: Page }) {
   let { w, compose, go, run, notify, busy } = useWorkspace(),
     [q, search] = useState(""),

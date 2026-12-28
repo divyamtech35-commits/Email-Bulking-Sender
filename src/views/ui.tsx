@@ -1,6 +1,6 @@
 import type { ReactNode, ButtonHTMLAttributes } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Button as BaseButton } from "./components/ui/button";
+import { Button as BaseButton } from "../components/ui/button";
 import { X, Inbox, type LucideIcon } from "lucide-react";
 
 export function Button({

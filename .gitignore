@@ -7,3 +7,5 @@ dist/
 test-results/
 playwright-report/
 !.env.server.example
+
+!.env.appwrite.example

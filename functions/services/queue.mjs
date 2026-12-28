@@ -3,6 +3,7 @@ import {
   now,
   defaults,
   quotaId,
+  dayKey,
   check,
   Query,
 } from "../models/workspace.mjs";
@@ -218,7 +219,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
     await s[q ? "update" : "create"](
       "quota",
       qid,
-      { used: (q?.used || 0) + 1 },
+      { senderId: sender.email, dateKey: dayKey(new Date(), cfg.timezone), used: (q?.used || 0) + 1 },
       tx,
     );
     await s[clock ? "update" : "create"](

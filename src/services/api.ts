@@ -1,5 +1,5 @@
 import isEmail from "validator/lib/isEmail";
-import { blank, blankDraft, inactiveCampaignStatuses, type Workspace } from "./types";
+import { blank, blankDraft, inactiveCampaignStatuses, type Workspace } from "../models/types";
 export const preview =
   import.meta.env.DEV && import.meta.env.VITE_LOCAL_PREVIEW === "true";
 const local: Workspace = structuredClone(blank);
