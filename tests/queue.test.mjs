@@ -56,7 +56,7 @@ function fixture() {
   map.set("campaigns/c", { ...c, id: "c" });
   map.set("private/sender", {
     email: "sender@example.com",
-    transport: "gmail-smtp",
+    transport: "brevo-api",
     token: "encrypted",
   });
   return s;
@@ -137,7 +137,7 @@ test("45-day retention removes completed jobs once and preserves campaign outcom
   await reconcile(s, "c");
   assert.equal((await s.get("campaigns", "c")).status, "Partially Completed");
 });
-const accepted = async () => async () => ({ messageId: "smtp-id" });
+const accepted = async () => async () => ({ messageId: "brevo-id" });
 test("concurrent workers submit a single recipient once and reserve quota", async () => {
   let s = fixture(),
     calls = 0;
@@ -201,11 +201,11 @@ test("exhausted quota leaves job pending", async () => {
   await processJob(s, id, async () => () => assert.fail());
   assert.equal((await s.get("jobs", id)).status, "Pending");
 });
-test("SMTP 451 backs off, permanent rejection fails and attempts are bounded", async () => {
+test("Brevo 429 backs off, permanent rejection fails and attempts are bounded", async () => {
   for (let [status, attempt, expected] of [
-    [451, 0, "Retry Scheduled"],
-    [550, 0, "Failed"],
-    [451, 2, "Failed"],
+    [429, 0, "Retry Scheduled"],
+    [400, 0, "Failed"],
+    [429, 2, "Failed"],
   ]) {
     let s = fixture();
     await start(s, "c");

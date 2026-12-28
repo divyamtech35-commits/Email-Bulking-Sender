@@ -1,6 +1,6 @@
 # MailFlow
 
-React, Node.js MVC, Appwrite TablesDB and Appwrite Storage. Gmail SMTP uses Nodemailer. The existing MySQL adapter remains available for importing old data.
+React, Node.js MVC, Appwrite TablesDB and Appwrite Storage. Email is submitted through the Brevo HTTPS API. The existing MySQL adapter remains available for importing old data.
 
 ## Prepare Appwrite
 
@@ -23,7 +23,7 @@ node --env-file=.env.appwrite functions/setup-appwrite.mjs
 
 ## Existing MySQL data
 
-Back up MySQL and stop the old MailFlow server before copying. Keep the existing TOKEN_KEY when moving the Gmail connection. The copy skips rows and files already present in Appwrite and does not copy sessions or reset links.
+Back up MySQL and stop the old MailFlow server before copying. Reconnect Brevo after migration. Keep the existing TOKEN_KEY for encrypted sender data. The copy skips rows and files already present in Appwrite and does not copy sessions or reset links.
 
 ```powershell
 node --env-file=.env.server --env-file=.env.appwrite functions/migrate-mysql-to-appwrite.mjs --apply
@@ -45,7 +45,7 @@ Use at least 12 characters. An administrator copied from MySQL can sign in with 
 
 ## Run locally
 
-Keep TOKEN_KEY, PUBLIC_ORIGIN and optional SMTP_URL and RESET_FROM in .env.server. For Vite development set PUBLIC_ORIGIN to http://localhost:5173 and use the same address in the browser.
+Keep TOKEN_KEY and PUBLIC_ORIGIN in .env.server. Password recovery uses the connected Brevo sender. For Vite development set PUBLIC_ORIGIN to http://localhost:5173 and use the same address in the browser.
 
 ```powershell
 node --env-file=.env.server --env-file=.env.appwrite functions/server.mjs
@@ -71,4 +71,18 @@ The Appwrite adapter stores full records in payload_json and projects fields use
 
 ## Verification
 
-Run `npm test` and `npm run build`. Test sign-in, a recipient import, an attachment and one test email against your Appwrite project before production use. Local tests do not verify live Appwrite transactions or Gmail delivery.
+Run `npm test` and `npm run build`. Test sign-in, a recipient import, an attachment and one test email against your Appwrite project before production use. Local tests do not verify live Appwrite transactions or Brevo delivery.
+
+## Connect Brevo
+
+1. In Brevo, add and verify your sender under Senders & IPs.
+2. Generate an API key under SMTP & API, then API keys.
+3. In MailFlow, open Settings and select Connect Brevo.
+4. Enter the verified sender email and API key, then connect.
+5. Send one test email and check Email History and the Brevo dashboard.
+
+MailFlow stores the API key encrypted using TOKEN_KEY. Existing Gmail SMTP connections must be replaced with a Brevo connection. Enter the API key in MailFlow Settings.
+
+MailFlow uses Brevo's transactional email endpoint for individual submissions. A Sent status means Brevo accepted the request. It does not confirm inbox delivery. Promotional campaigns require appropriate consent and compliance with Brevo's marketing requirements, including unsubscribe handling where applicable.
+
+On Render Free, HTTPS API requests can work, but the web service sleeps when idle. Queue processing after it sleeps is not guaranteed. Use an always-running service or a separately scheduled worker for reliable unattended sending.

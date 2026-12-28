@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readSheet } from "../functions/services/import.mjs";
-import { buildMime, connect, prepare } from "../functions/services/gmail.mjs";
+import { buildMessage, connect, prepare } from "../functions/services/brevo.mjs";
 const require = createRequire(
   new URL("../functions/package.json", import.meta.url),
 );
@@ -40,67 +40,47 @@ test("CSV handles quoted commas, BOM and embedded line breaks", async () => {
   assert.equal(r.rows[0][0], "Doe, Jane");
   assert.equal(r.rows[1][0], "Line\nTwo");
 });
-test("Gmail MIME has one recipient, plain and HTML parts, and validated attachment", async () => {
-  let pdf = Buffer.from("%PDF-1.4\n%%EOF"),
-    message = {
-      senderName: "MailFlow",
-      subject: "Hello {{name}}",
-      html: "<p>Hello {{name}}</p>",
-      attachments: [{ id: "attachment" }],
-    };
-  let r = { email: "client@example.com", name: "Jane", fields: {} },
-    s = { email: "sender@example.com" };
-  let raw = (
-    await buildMime(storage("details.pdf", pdf), message, r, s)
-  ).toString();
-  assert.match(raw, /^To: client@example.com\r?$/m);
-  assert.doesNotMatch(raw, /^(Cc|Bcc):/im);
-  assert.match(raw, /Subject: Hello Jane/);
-  assert.match(raw, /text\/plain/);
-  assert.match(raw, /text\/html/);
-  assert.match(raw, /filename=details.pdf/);
-  await assert.rejects(
-    buildMime(storage("details.pdf", Buffer.from("not a pdf")), message, r, s),
-    /Unsupported attachment/,
-  );
+test("Brevo builds one personalized message with validated attachments", async () => {
+  const pdf = Buffer.from("%PDF-1.4\n%%EOF");
+  const message = { senderName: "MailFlow", subject: "Hello {{name}}",
+    html: "<p>Hello {{name}}</p>", attachments: [{ id: "attachment" }] };
+  const recipient = { email: "client@example.com", name: "Jane", fields: {} };
+  const sender = { email: "sender@example.com" };
+  const payload = await buildMessage(storage("details.pdf", pdf), message, recipient, sender);
+  assert.deepEqual(payload.to, [{ email: recipient.email, name: "Jane" }]);
+  assert.equal(payload.subject, "Hello Jane");
+  assert.match(payload.htmlContent, /Hello Jane/);
+  assert.match(payload.textContent, /Hello Jane/);
+  assert.equal(payload.attachment[0].content, pdf.toString("base64"));
+  await assert.rejects(buildMessage(storage("details.pdf", Buffer.from("not a pdf")),
+    message, recipient, sender), /Unsupported attachment/);
 });
 
-
-test("Gmail SMTP verifies credentials, encrypts them, and sends one addressed message", async (t) => {
-  const { default: nodemailer } = await import("../functions/node_modules/nodemailer/dist/esm/nodemailer.js");
-  let sender;
-  let sent;
-  const smtp = t.mock.method(nodemailer, "createTransport", () => ({
-    verify: async () => true,
-    close() {},
-    async sendMail(message) {
-      sent = message;
-      return { messageId: "<smtp-test@example.com>" };
-    },
-  }));
+test("Brevo verifies a sender and submits one message over HTTPS", async (t) => {
   const previousKey = process.env.TOKEN_KEY;
   process.env.TOKEN_KEY = Buffer.alloc(32, 1).toString("base64");
   t.after(() => {
     if (previousKey === undefined) delete process.env.TOKEN_KEY;
     else process.env.TOKEN_KEY = previousKey;
   });
-  const s = {
-    atomic: async (fn) => fn(),
-    get: async () => null,
-    async create(_table, _id, value) { sender = value; },
-  };
-  const appPassword = "abcd efgh ijkl mnop";
-  await connect(s, { email: "sender@gmail.com", appPassword });
-  assert.equal(sender.transport, "gmail-smtp");
-  assert.notEqual(sender.token, appPassword.replaceAll(" ", ""));
-  const recipient = { email: "recipient@example.com", fields: {} };
-  const message = { senderName: "MailFlow", subject: "Test", html: "<p>Test</p>", attachments: [] };
-  const dispatch = await prepare(s, message, recipient, sender);
-  assert.equal((await dispatch()).messageId, "<smtp-test@example.com>");
-  assert.deepEqual(sent.envelope, { from: sender.email, to: [recipient.email] });
-  const [options] = smtp.mock.calls[1].arguments;
-  assert.equal(options.host, "smtp.gmail.com");
-  assert.equal(options.port, 465);
-  assert.equal(options.secure, true);
-  assert.equal(options.auth.pass, appPassword.replaceAll(" ", ""));
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, options });
+    return new Response(JSON.stringify(url.includes("/senders")
+      ? { senders: [{ email: "sender@example.com", active: true }] }
+      : { messageId: "<brevo-id>" }), { status: 200 });
+  });
+  let sender;
+  const store = { atomic: async fn => fn(), get: async () => null,
+    async create(_table, _id, value) { sender = value; } };
+  const apiKey = "example-api-key-123456789";
+  await connect(store, { email: "sender@example.com", apiKey });
+  assert.equal(sender.transport, "brevo-api");
+  assert.notEqual(sender.token, apiKey);
+  const dispatch = await prepare(store, { senderName: "MailFlow", subject: "Test",
+    html: "<p>Test</p>", attachments: [] }, { email: "recipient@example.com", fields: {} }, sender);
+  assert.equal((await dispatch()).messageId, "<brevo-id>");
+  assert.match(calls[1].url, /\/smtp\/email$/);
+  assert.equal(calls[1].options.headers["api-key"], apiKey);
+  assert.equal(JSON.parse(calls[1].options.body).to.length, 1);
 });

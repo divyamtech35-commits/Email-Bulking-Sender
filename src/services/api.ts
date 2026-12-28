@@ -237,7 +237,7 @@ export async function api(
     return {};
   }
   throw Error(
-    "Connect the MailFlow backend and Gmail sender to use live sending.",
+    "Connect the MailFlow backend and Brevo sender to use live sending.",
   );
 }
 export function downloadCsv(name: string, rows: unknown[][]) {

@@ -196,7 +196,7 @@ export function Dashboard({ w, go }: { w: Workspace; go: (p: Page) => void }) {
       n: sent,
       icon: Send,
       tone: "mint",
-      caption: "Submitted to Gmail",
+      caption: "Submitted to Brevo",
     },
     {
       label: "Active campaigns",

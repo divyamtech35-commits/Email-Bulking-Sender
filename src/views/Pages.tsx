@@ -445,11 +445,11 @@ export function Settings() {
       <section className="card form">
         <div className="row">
           <IconBox icon={Mail} />
-          <h2>Gmail sender</h2>
+          <h2>Brevo sender</h2>
         </div>
         <p>
           {w.sender ||
-            "Connect a Gmail or Google Workspace account to send campaign emails."}
+            "Connect a verified Brevo sender to send campaign emails."}
         </p>
         {preview && (
           <small>
@@ -463,7 +463,7 @@ export function Settings() {
           onClick={() => w.sender ? ask(true) : setConnecting(true)}
         >
           {w.sender ? <Unlink size={15} /> : <Link size={15} />}{" "}
-          {w.sender ? "Disconnect Gmail" : "Connect Gmail"}
+          {w.sender ? "Disconnect Brevo" : "Connect Brevo"}
         </Button>
       </section>
       <form
@@ -519,37 +519,37 @@ export function Settings() {
         </Button>
       </form>
       {connecting && (
-        <Modal title="Connect Gmail SMTP" close={() => setConnecting(false)}>
+        <Modal title="Connect Brevo API" close={() => setConnecting(false)}>
           <form className="form" onSubmit={async (event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
             try {
               await run("connect", {
                 email: fields.get("email"),
-                appPassword: fields.get("appPassword"),
+                apiKey: fields.get("apiKey"),
               });
               setConnecting(false);
-              notify("Gmail SMTP connected.");
+              notify("Brevo connected.");
             } catch (error) {
               notify((error as Error).message);
             }
           }}>
-            <label>Gmail address<input name="email" type="email" required /></label>
-            <label>Google App Password<input name="appPassword" type="password" autoComplete="new-password" required /></label>
-            <p>Enable 2-Step Verification and create an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App Password</a> in your Google Account.</p>
+            <label>Verified sender email<input name="email" type="email" required /></label>
+            <label>Brevo API key<input name="apiKey" type="password" autoComplete="new-password" required /></label>
+            <p>Verify your sender and create an API key in <a href="https://app.brevo.com/settings/keys/api" target="_blank" rel="noreferrer">Brevo settings</a>.</p>
             <Button variant="primary" disabled={busy}>{busy ? "Checking connection..." : "Connect"}</Button>
           </form>
         </Modal>
       )}
       {confirm && (
-        <Modal title="Disconnect Gmail?" close={() => ask(false)}>
+        <Modal title="Disconnect Brevo?" close={() => ask(false)}>
           <p>Queued emails will wait until this sender is reconnected.</p>
           <Button
             onClick={async () => {
               try {
                 await run("disconnect");
                 ask(false);
-                notify("Gmail disconnected.");
+                notify("Brevo disconnected.");
               } catch (e) {
                 notify((e as Error).message);
               }

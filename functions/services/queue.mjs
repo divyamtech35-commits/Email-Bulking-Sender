@@ -7,7 +7,7 @@ import {
   check,
   Query,
 } from "../models/workspace.mjs";
-import { prepare, isSmtpSender } from "./gmail.mjs";
+import { prepare, isBrevoSender } from "./brevo.mjs";
 const live = ["Queued", "Scheduled", "Sending"];
 export const terminal = [
   "Sent",
@@ -22,7 +22,7 @@ export async function start(s, id) {
     let c = await s.get("campaigns", id, tx),
       sender = await s.get("private", "sender", tx);
     check(c?.status === "Draft", "Only drafts can be started.");
-    check(isSmtpSender(sender), "Connect Gmail first.");
+    check(isBrevoSender(sender), "Connect Brevo first.");
     check(
       c.subject && c.html && c.recipientIds.length,
       "Add a subject, message and recipients.",
@@ -130,7 +130,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
     let c = await s.get("campaigns", j.campaignId, tx);
     if (!c || !live.includes(c.status)) return;
     let sender = await s.get("private", "sender", tx);
-    if (!isSmtpSender(sender) || sender.email !== c.sender) return;
+    if (!isBrevoSender(sender) || sender.email !== c.sender) return;
     let cfg = (await s.get("private", "settings", tx)) || defaults,
       clock = await s.get("private", "clock", tx),
       quota = await s.get("quota", quotaId(sender.email, cfg.timezone), tx);
@@ -205,7 +205,7 @@ export async function processJob(s, id, prepareMessage = prepare) {
     if (campaign.status === "Cancelled") return stop("Cancelled");
     if (!live.includes(campaign.status)) return stop("Pending");
     let currentSender = await s.get("private", "sender", tx);
-    if (!isSmtpSender(currentSender) || currentSender.token !== sender.token)
+    if (!isBrevoSender(currentSender) || currentSender.token !== sender.token)
       return stop("Pending");
     let cfg = (await s.get("private", "settings", tx)) || defaults,
       qid = quotaId(sender.email, cfg.timezone),
@@ -243,22 +243,22 @@ export async function processJob(s, id, prepareMessage = prepare) {
     response = await send();
   } catch (e) {
     const status = e.responseCode;
-    const temporary = status >= 400 && status < 500;
-    if (e.code === "EAUTH" && !temporary) {
+    const temporary = status === 429;
+    if ([401, 403].includes(status)) {
       await s.atomic(async tx => {
         const current = await s.get("private", "sender", tx);
         if (current?.token === sender.token)
           await s.update("private", "sender", { ...current, revoked: true }, tx);
       });
       await finish("Pending", {
-        errorCode: "smtp-auth",
-        errorMessage: "Gmail rejected the App Password. Reconnect Gmail to resume.",
+        errorCode: "brevo-auth",
+        errorMessage: "Brevo rejected the API credentials. Reconnect Brevo to resume.",
         attemptCount: j.attemptCount,
         dispatch: false,
       });
       return;
     }
-    const refused = status >= 400 && status < 600;
+    const refused = status >= 400 && status < 500 && status !== 408;
     const state = temporary && j.attemptCount + 1 < j.maxAttempts
       ? "Retry Scheduled"
       : refused ? "Failed" : "Unknown Delivery State";
@@ -266,10 +266,10 @@ export async function processJob(s, id, prepareMessage = prepare) {
       errorCode: String(status || "transport"),
       errorMessage:
         state === "Unknown Delivery State"
-          ? "Gmail acceptance could not be confirmed."
+          ? "Brevo acceptance could not be confirmed."
           : temporary
-            ? "Gmail temporarily rejected this submission."
-            : "Gmail rejected this submission.",
+            ? "Brevo temporarily rejected this submission."
+            : "Brevo rejected this submission.",
       scheduled:
         state === "Retry Scheduled"
           ? new Date(

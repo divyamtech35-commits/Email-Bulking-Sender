@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import nodemailer from "nodemailer";
+import { deliverBrevo, isBrevoSender } from "../services/brevo.mjs";
 import { check, hash } from "../models/workspace.mjs";
 
 const derive = promisify(scrypt);
@@ -97,10 +97,8 @@ export async function auth(s, op, p, req, res, origin) {
   const admin = await s.get("users", adminId);
   const email = typeof p.email === "string" ? p.email.trim().toLowerCase() : "";
   if (op === "recover") {
-    check(
-      process.env.SMTP_URL && process.env.RESET_FROM,
-      "Password recovery email is unavailable. Contact the workspace administrator.",
-    );
+    const sender = await s.get("private", "sender");
+    check(isBrevoSender(sender), "Password recovery email is unavailable. Contact the workspace administrator.");
     if (admin?.email === email) {
       const secret = token(),
         url = new URL(origin);
@@ -109,11 +107,11 @@ export async function auth(s, op, p, req, res, origin) {
         expires: Date.now() + 1800000,
         version: admin.digest,
       });
-      await nodemailer.createTransport(process.env.SMTP_URL).sendMail({
-        from: process.env.RESET_FROM,
-        to: admin.email,
+      await deliverBrevo(sender, {
+        sender: { email: sender.email },
+        to: [{ email: admin.email }],
         subject: "Reset your MailFlow password",
-        text: "Reset your password within 30 minutes:\n" + url.href,
+        textContent: "Reset your password within 30 minutes:\n" + url.href,
       });
     }
     return {};

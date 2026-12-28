@@ -100,7 +100,7 @@ export function Composer({ initial }: { initial?: Edit }) {
           !d.html.trim()
         )
           throw Error(
-            "Connect Gmail and add recipients, a subject, and a message.",
+            "Connect Brevo and add recipients, a subject, and a message.",
           );
         let { id } = await run("save", payload);
         field("id", id);
@@ -182,7 +182,7 @@ export function Composer({ initial }: { initial?: Edit }) {
           </label>
           <label>
             Connected sender
-            <input value={w.sender || "Connect Gmail in Settings"} readOnly />
+            <input value={w.sender || "Connect Brevo in Settings"} readOnly />
           </label>
           <label>
             Reply-to email

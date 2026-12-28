@@ -9,7 +9,7 @@ import {
 } from "../models/workspace.mjs";
 import { draft, emailOk } from "../services/content.mjs";
 import { start } from "../services/queue.mjs";
-import { connect, disconnect, isSmtpSender } from "../services/gmail.mjs";
+import { connect, disconnect, isBrevoSender } from "../services/brevo.mjs";
 import { readSheet, validateRows } from "../services/import.mjs";
 
 const inactiveCampaignStatuses = [
@@ -75,7 +75,7 @@ export async function manage(s, op, p, admin) {
     let settings = cfg || defaults;
     return {
       ...settings,
-      sender: isSmtpSender(sender) ? sender.email : "",
+      sender: isBrevoSender(sender) ? sender.email : "",
       used: sender
         ? (await s.get("quota", quotaId(sender.email, settings.timezone)))
             ?.used || 0
@@ -200,8 +200,8 @@ export async function manage(s, op, p, admin) {
         rid = hash(email),
         sender = await s.get("private", "sender");
       check(
-        isSmtpSender(sender) && data.subject && data.html,
-        "Connect Gmail and enter a subject and message.",
+        isBrevoSender(sender) && data.subject && data.html,
+        "Connect Brevo and enter a subject and message.",
       );
       let jid = hash(id + "|" + rid);
       await s.atomic(async (tx) => {

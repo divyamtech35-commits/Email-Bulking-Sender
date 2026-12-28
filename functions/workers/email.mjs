@@ -1,4 +1,4 @@
-import { isSmtpSender } from "../services/gmail.mjs";
+import { isBrevoSender } from "../services/brevo.mjs";
 import { Query, now } from "../models/workspace.mjs";
 import { processJob, reconcile } from "../services/queue.mjs";
 import { historyBatchSize, pruneEmailHistory } from "../services/history.mjs";
@@ -17,7 +17,7 @@ export async function runWorker(s, error = console.error) {
     let c = await s.get("campaigns", j.campaignId);
     if (
       j.status !== "Processing" &&
-      (!isSmtpSender(sender) ||
+      (!isBrevoSender(sender) ||
         c?.sender !== sender.email ||
         !["Queued", "Scheduled", "Sending"].includes(c?.status))
     )
